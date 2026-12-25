@@ -11,27 +11,33 @@ export function loadDictionary() {
   if (words) return Promise.resolve(words);
   if (loading) return loading;
   loading = (async () => {
-    try {
-      const res = await fetch(FILE);
-      if (!res.ok) return null;
-      const buf = await res.arrayBuffer();
-      let text;
-      if (typeof DecompressionStream === 'function') {
+    // Twice: the first time the app is opened the file is being put into the offline cache at the same moment, and
+    // that can catch the first read halfway.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(FILE);
+        if (!res.ok) throw new Error('no file');
+        const buf = await res.arrayBuffer();
+        if (typeof DecompressionStream !== 'function') return null; // (too old to unpack it: the online route stays)
         const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-        text = await new Response(stream).text();
-      } else {
-        return null; // (a browser too old to unpack it: the online route still works)
+        const data = JSON.parse(await new Response(stream).text());
+        words = data && data.w ? data.w : {};
+        return words;
+      } catch {
+        if (attempt === 1) return null;
+        await new Promise((r) => setTimeout(r, 500));
+      } finally {
+        loading = null;
       }
-      const data = JSON.parse(text);
-      words = data && data.w ? data.w : {};
-      return words;
-    } catch {
-      return null;
-    } finally {
-      loading = null;
     }
+    return null;
   })();
   return loading;
+}
+
+/** Is the dictionary in hand? (Loaded, not loading.) */
+export function dictionaryLoaded() {
+  return !!words;
 }
 
 /** A picked passage that is one word, as it would be looked up; otherwise ''. */

@@ -5,7 +5,7 @@ import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
 import { LANGS, canHandOff, handOff, onlineTranslate, remembered, remember, translateParagraphs, cachedFor } from './translate.js';
-import { lookUp, loadDictionary, pickedWord } from './dictionary.js';
+import { lookUp, loadDictionary, pickedWord, dictionaryLoaded } from './dictionary.js';
 import { clamp } from './anim.js';
 import * as store from './store.js';
 
@@ -191,7 +191,9 @@ export class ExtraUI {
       $('tr-ipa').textContent = '';
       $('tr-gloss').textContent = '';
       $('tr-ar').hidden = true;
-      $('tr-dict-state').textContent = 'Not in the dictionary that comes with the app.';
+      $('tr-dict-state').textContent = dictionaryLoaded()
+        ? 'Not in the dictionary that comes with the app.'
+        : 'The dictionary could not be read just now. Pick the word again in a moment.';
       $('tr-dict-state').hidden = false;
       card.hidden = false;
       this.placeTranslate();
