@@ -453,6 +453,8 @@ const dieOf = (look) => DIES[look.motif] || DIES.rings;
 
 // ------------------------------------------------------------------ lettering
 const GREEK = /[\u0370-\u03ff\u1f00-\u1fff]/;
+/** A script that joins its letters and runs the other way: Arabic, Syriac, Hebrew and their presentation forms. */
+const RTL = /[\u0590-\u05ff\u0600-\u06ff\u0700-\u074f\ufb1d-\ufdff\ufe70-\ufeff]/;
 /** In capitals (Greek without its breathings and accents, as capitals are set). */
 export function capitals(text) {
   return Array.from(String(text))
@@ -490,7 +492,9 @@ const FACE = {
 const BIG = 100;
 function width(x, text, face, size) {
   x.font = FACE[face].font(BIG);
-  return ((x.measureText(text).width / BIG) + FACE[face].track * (Array.from(text).length - 1)) * size;
+  // a joining script is spaced by its own letters: nothing may be added between them, or the joins come apart
+  const track = RTL.test(text) ? 0 : FACE[face].track;
+  return ((x.measureText(text).width / BIG) + track * (Array.from(text).length - 1)) * size;
 }
 /** Write at (px, py): the middle of the letters' height at py; align 0 left … 0.5 middle … 1 right. */
 function write(x, text, face, size, px, py, align = 0) {
@@ -505,7 +509,12 @@ function write(x, text, face, size, px, py, align = 0) {
   // letter by letter where it is spaced (with the kerning of each pair)
   let at = 0;
   const cs = Array.from(text);
-  if (F.track < 0.03) x.fillText(text, 0, 0);
+  if (RTL.test(text)) {
+    // drawn whole, right to left: one letter at a time would cut every join and turn the order round
+    x.direction = 'rtl';
+    x.textAlign = 'right';
+    x.fillText(text, (all * BIG) / size, 0);
+  } else if (F.track < 0.03) x.fillText(text, 0, 0);
   else
     cs.forEach((c, i) => {
       x.fillText(c, at, 0);
