@@ -79,3 +79,49 @@ export async function lookUp(picked) {
   }
   return null;
 }
+
+// ------------------------------------------------------------------ words looked up once, and kept
+// A word the dictionary does not have: it is asked of the translator once, and what comes back stays on this device,
+// so the second time she meets it, it works with no connection. Kept apart from the dictionary file, and forgettable.
+const FILL_KEY = 'folio.wordFills';
+const FILL_MAX = 800;
+
+export function lookedUp(word) {
+  try {
+    const all = JSON.parse(localStorage.getItem(FILL_KEY) || '{}');
+    const hit = all[word];
+    return hit && hit.ar ? hit.ar : '';
+  } catch {
+    return '';
+  }
+}
+
+export function keepLookUp(word, ar) {
+  try {
+    const all = JSON.parse(localStorage.getItem(FILL_KEY) || '{}');
+    all[word] = { ar, at: Date.now() };
+    const keys = Object.keys(all);
+    if (keys.length > FILL_MAX) {
+      keys.sort((a, b) => (all[a].at || 0) - (all[b].at || 0));
+      for (const k of keys.slice(0, keys.length - FILL_MAX)) delete all[k];
+    }
+    localStorage.setItem(FILL_KEY, JSON.stringify(all));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function forgetLookedUp() {
+  try {
+    localStorage.removeItem(FILL_KEY);
+  } catch {}
+}
+
+export function countedLookedUp() {
+  try {
+    return Object.keys(JSON.parse(localStorage.getItem(FILL_KEY) || '{}')).length;
+  } catch {
+    return 0;
+  }
+}

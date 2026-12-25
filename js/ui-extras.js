@@ -5,7 +5,7 @@ import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
 import { LANGS, canHandOff, handOff, onlineTranslate, remembered, remember, translateParagraphs, cachedFor } from './translate.js';
-import { lookUp, loadDictionary, pickedWord, dictionaryLoaded } from './dictionary.js';
+import { lookUp, loadDictionary, pickedWord, dictionaryLoaded, lookedUp, keepLookUp } from './dictionary.js';
 import { clamp } from './anim.js';
 import * as store from './store.js';
 
@@ -54,6 +54,7 @@ export class ExtraUI {
         <p class="tr-word"><b id="tr-word"></b><span class="tr-ipa" id="tr-ipa"></span></p>
         <p class="tr-gloss" id="tr-gloss" dir="ltr"></p>
         <p class="tr-ar" id="tr-ar" dir="rtl" hidden></p>
+        <p class="tr-hint" id="tr-dict-note" hidden></p>
         <p class="tr-hint" id="tr-dict-state" hidden></p>
       </div>
       <p class="tr-src" id="tr-src" dir="auto"></p>
@@ -183,11 +184,33 @@ export class ExtraUI {
     if (!card) return;
     card.hidden = true;
     $('tr-dict-state').hidden = true;
-    if (!pickedWord(passage)) return;
+    $('tr-dict-note').hidden = true;
+    const picked = pickedWord(passage);
+    if (!picked) return;
     const hit = await lookUp(passage);
     if (this.trText !== passage) return; // (she has picked something else since)
-    if (!hit) {
-      $('tr-word').textContent = pickedWord(passage);
+    // No Arabic in the dictionary: ask the translator once and keep what it says. The second time she meets this
+    // word it is here, with no connection.
+    const base = picked.toLowerCase().replace(/\u2019/g, "'");
+    let ar = hit ? hit.ar : '';
+    let filled = false;
+    if (!ar) {
+      const kept = lookedUp(base);
+      if (kept) {
+        ar = kept;
+        filled = true;
+      } else if (navigator.onLine) {
+        const got = await this.askForWord(base);
+        if (this.trText !== passage) return;
+        if (got) {
+          keepLookUp(base, got);
+          ar = got;
+          filled = true;
+        }
+      }
+    }
+    if (!hit && !filled) {
+      $('tr-word').textContent = picked;
       $('tr-ipa').textContent = '';
       $('tr-gloss').textContent = '';
       $('tr-ar').hidden = true;
@@ -199,13 +222,27 @@ export class ExtraUI {
       this.placeTranslate();
       return;
     }
-    $('tr-word').textContent = hit.word;
-    $('tr-ipa').textContent = hit.ipa || '';
-    $('tr-gloss').textContent = hit.gloss || '';
-    $('tr-ar').hidden = !hit.ar;
-    if (hit.ar) $('tr-ar').textContent = hit.ar;
+    $('tr-word').textContent = hit ? hit.word : picked;
+    $('tr-ipa').textContent = hit ? hit.ipa || '' : '';
+    $('tr-gloss').textContent = hit ? hit.gloss || '' : '';
+    $('tr-ar').hidden = !ar;
+    if (ar) $('tr-ar').textContent = ar;
+    $('tr-dict-note').hidden = !filled;
+    if (filled) $('tr-dict-note').textContent = 'Looked up once, and kept on this device.';
     card.hidden = false;
     this.placeTranslate();
+  }
+
+  /** A word the dictionary does not have, asked of the translator once. -> the Arabic, or ''. */
+  async askForWord(word) {
+    try {
+      const out = (await onlineTranslate(word, 'ar')) || '';
+      const clean = out.trim().replace(/^[\u201c\u201d"']+|[\u201c\u201d"']+$/g, '');
+      if (!clean || clean.length > 60) return '';
+      return clean;
+    } catch {
+      return '';
+    }
   }
 
   openTranslate(text = null) {

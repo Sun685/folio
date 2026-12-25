@@ -9,6 +9,7 @@ import { SPINES } from './stamping.js';
 import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.js';
 import { geminiKey, setGeminiKey } from './translate.js';
+import { forgetLookedUp, countedLookedUp } from './dictionary.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
 import { $, choose, esc, field, fill, slider, typing } from './ui-common.js';
@@ -252,6 +253,8 @@ export class PanelUI {
            <div class="card"><input type="password" id="st-key" placeholder="Google AI Studio key" aria-label="Google AI Studio key" autocomplete="off" spellcheck="false"></div>
            <div class="line" style="margin-top:6px"><span class="quiet" id="st-key-state">No key: translations use the free service.</span>
              <span style="display:flex;gap:6px"><button type="button" class="btn" id="st-key-save">Save</button><button type="button" class="btn ghost" id="st-key-clear" hidden>Remove</button></span></div>
+           <div class="line" style="margin-top:6px"><span class="quiet" id="st-words">No words looked up yet.</span>
+             <button type="button" class="btn ghost" id="st-words-clear" hidden>Forget them</button></div>
            <p class="quiet">The key is kept on this device only - not in your books, not in a backup. With a key, translations come from Gemini; without one they use the free service. Replace it by pasting a new one and saving.</p>
          </section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
@@ -292,6 +295,21 @@ export class PanelUI {
       setGeminiKey('');
       showKey();
       app.ui.toast('Key removed', 2400);
+    });
+    const wordsState = body.querySelector('#st-words');
+    const wordsClear = body.querySelector('#st-words-clear');
+    const showWords = () => {
+      const n = countedLookedUp();
+      wordsState.textContent = n
+        ? `${n} word${n === 1 ? '' : 's'} looked up and kept here.`
+        : 'No words looked up yet.';
+      wordsClear.hidden = !n;
+    };
+    showWords();
+    wordsClear.addEventListener('click', () => {
+      forgetLookedUp();
+      showWords();
+      app.ui.toast('Looked-up words forgotten', 2400);
     });
     body.querySelector('#st-save').addEventListener('click', () => app.backUp());
     body.querySelector('#st-back').addEventListener('click', () => $('backup-input').click());
