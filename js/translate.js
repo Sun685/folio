@@ -54,6 +54,52 @@ export async function onlineTranslate(text, to = 'ar') {
   }
 }
 
+/**
+ * A whole page, translated in one go: a paragraph at a time, a short breath between them, and a back-off rather than a
+ * hammer when the service says no. Nothing is retried forever, and a page that fails is left for later.
+ * → [{ q, r }] for the paragraphs that came back
+ */
+export async function translateParagraphs(paragraphs, to, { onEach = null, gap = 420 } = {}) {
+  const out = [];
+  for (const q of paragraphs) {
+    if (!q || !q.trim()) continue;
+    let r = remembered(q, to);
+    if (!r) {
+      for (let attempt = 0; attempt < 3 && !r; attempt++) {
+        if (attempt) await new Promise((ok) => setTimeout(ok, 2000 * attempt));
+        try {
+          r = await onlineTranslate(q, to);
+        } catch (err) {
+          if (attempt === 2) return out; // (no more requests to a service that is not answering)
+        }
+      }
+      if (r) remember(q, to, r);
+    }
+    if (r) {
+      out.push({ q, r });
+      if (onEach) onEach(out.length);
+    }
+    if (gap) await new Promise((ok) => setTimeout(ok, gap));
+  }
+  return out;
+}
+
+/** The paragraph of a cached page that holds these words, if one does: the page as it was translated when it was read. */
+export function cachedFor(pairs, text) {
+  const norm = (s) => String(s).replace(/\s+/g, ' ').trim();
+  const want = norm(text);
+  if (!want || !Array.isArray(pairs)) return null;
+  let best = null;
+  for (const p of pairs) {
+    const q = norm(p.q);
+    if (!q) continue;
+    if (q === want) return p;
+    if (q.includes(want) && (!best || q.length < norm(best.q).length)) best = p;
+    else if (want.includes(q) && (!best || q.length > norm(best.q).length)) best = p;
+  }
+  return best;
+}
+
 // ------------------------------------------------------------------ translations already made (they work offline)
 const KEEP = 120;
 const KEY = 'folio.translations';

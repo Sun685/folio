@@ -18,6 +18,12 @@ export class BookUI {
     $('find-next').addEventListener('click', () => this.app.reader.nextFind(1));
     $('find-end').addEventListener('click', () => this.app.reader.endSearch());
     $('find-what').addEventListener('click', () => this.openSearch());
+    $('tr-chip').addEventListener('click', () => {
+      const r = this.app.reader;
+      const text = r.picked ? r.pickedText() : '';
+      if (!text) return;
+      this.openTranslate(text);
+    });
     $('picked').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       const r = this.app.reader;
@@ -351,6 +357,7 @@ export class BookUI {
 
   // ------------------------------------------------------------------ words picked up
   showPicked() {
+    $('tr-chip').hidden = false; // (always reachable, wherever the words were picked)
     const el = $('picked');
     for (const b of el.querySelectorAll('[data-mark]')) {
       const c = inkSettings.markerColor(b.dataset.mark);
@@ -364,6 +371,7 @@ export class BookUI {
 
   hidePicked() {
     $('picked').hidden = true;
+    $('tr-chip').hidden = true;
   }
 
   /** Over the words, or under them where there is no room. */

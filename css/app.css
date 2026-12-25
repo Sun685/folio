@@ -342,6 +342,33 @@ body[data-mode='shelf'] #bar-name {
     0 0 0 2px var(--panel),
     0 0 0 4px var(--fg);
 }
+/* The translation, always one tap from a selection: a small chip in the app's own layer, at a fixed spot, so neither
+   the selection bar's placement nor the browser's own selection UI can put it out of reach. */
+#tr-chip {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--b) + 86px);
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--fg);
+  color: var(--panel);
+  font: 500 15px/1 var(--ui);
+  box-shadow: var(--lift);
+}
+#tr-chip[hidden] {
+  display: none;
+}
+#tr-chip svg {
+  width: 17px;
+  height: 17px;
+}
 /* the tools stand in the tray, points up; the one in hand is drawn out of it */
 .tray-tools {
   display: flex;
@@ -2022,6 +2049,36 @@ body[data-mode='reading'] #empty {
   flex: 1;
   margin: 0;
   font: 400 15px/1.2 var(--ui);
+}
+#tr-pop .tr-dict {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+#tr-pop .tr-word {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 4px;
+  font: 400 17px/1.2 var(--ui);
+}
+#tr-pop .tr-word b {
+  font-weight: 600;
+}
+#tr-pop .tr-ipa {
+  font: 400 13px/1.2 var(--serif);
+  color: var(--text2);
+}
+#tr-pop .tr-gloss {
+  margin: 0;
+  font: 400 14px/1.5 var(--serif);
+  color: var(--text);
+}
+#tr-pop .tr-ar {
+  margin: 6px 0 0;
+  font: 400 16px/1.6 var(--serif);
+  text-align: right;
 }
 #tr-pop .tr-src {
   margin: 0 0 10px;

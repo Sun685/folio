@@ -4,7 +4,8 @@
 import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
-import { LANGS, canHandOff, handOff, onlineTranslate, remembered, remember } from './translate.js';
+import { LANGS, canHandOff, handOff, onlineTranslate, remembered, remember, translateParagraphs, cachedFor } from './translate.js';
+import { lookUp, loadDictionary, pickedWord } from './dictionary.js';
 import { clamp } from './anim.js';
 import * as store from './store.js';
 
@@ -49,6 +50,12 @@ export class ExtraUI {
         <h2>Translate</h2>
         <button type="button" class="ib tr-close" id="tr-close" aria-label="Close"></button>
       </div>
+      <div class="tr-dict" id="tr-dict" hidden>
+        <p class="tr-word"><b id="tr-word"></b><span class="tr-ipa" id="tr-ipa"></span></p>
+        <p class="tr-gloss" id="tr-gloss" dir="ltr"></p>
+        <p class="tr-ar" id="tr-ar" dir="rtl" hidden></p>
+        <p class="tr-hint" id="tr-dict-state" hidden></p>
+      </div>
       <p class="tr-src" id="tr-src" dir="auto"></p>
       <div class="tr-row">
         <label for="tr-lang">Into</label>
@@ -59,6 +66,8 @@ export class ExtraUI {
       <p class="tr-out" id="tr-out" dir="auto" hidden></p>
       <div class="tr-foot" id="tr-out-foot" hidden>
         <button type="button" class="btn ghost" id="tr-copy-out">Copy it</button>
+        <button type="button" class="btn ghost" id="tr-forget" hidden>Forget this page</button>
+        <button type="button" class="btn ghost" id="tr-forget-all" hidden>Forget all</button>
       </div>
       <p class="tr-hint" id="tr-state" hidden></p>
       <div class="tr-fallback" id="tr-fallback">
@@ -76,6 +85,8 @@ export class ExtraUI {
       if (this.trText) this.translateHere();
     });
     $('tr-copy-out').addEventListener('click', () => this.copy($('tr-out').textContent));
+    $('tr-forget').addEventListener('click', () => this.forgetPage());
+    $('tr-forget-all').addEventListener('click', () => this.forgetAllPages());
     $('tr-go').addEventListener('click', () => this.translateHere());
     $('tr-send').addEventListener('click', () => this.sendToTranslate());
     $('tr-copy-src').addEventListener('click', () => this.copySentence());
@@ -83,6 +94,69 @@ export class ExtraUI {
     const watch = () => this.trSheet && !this.trSheet.hidden && this.syncTranslate();
     window.addEventListener('online', watch);
     window.addEventListener('offline', watch);
+    // While she reads with a connection, the page in front of her is translated once and kept on the device, so the
+    // same page can still be translated with no connection later. One page at a time, never the whole book.
+    setInterval(() => this.prefetchPage(), 1600);
+  }
+
+  /** Translate the page in front of her once, and keep it: what she has read can be read translated, offline. */
+  async prefetchPage() {
+    const r = this.app.reader;
+    if (!r.isOpen || !navigator.onLine || document.hidden || !r.meta) return;
+    const page = r.pageHere();
+    if (!page) return;
+    const to = this.translateTarget();
+    const key = `${r.meta.id}|${page}|${to}`;
+    if (key === this.prefetchKey) return;
+    const failed = (this.prefetchFailed && this.prefetchFailed[key]) || 0;
+    if (failed && Date.now() - failed < 10 * 60 * 1000) return; // (a page that did not answer is left alone for a while)
+    this.prefetchKey = key;
+    const kept = await store.getPageTranslation(r.meta.id, page, to).catch(() => null);
+    if (kept) return;
+    const text = await pageWords(r, page).catch(() => null);
+    if (!text) return; // (a page with no text layer has nothing to translate)
+    const paragraphs = text
+      .split(/\n{2,}/)
+      .map((p) => p.replace(/\s+/g, ' ').trim())
+      .filter((p) => p.length > 2)
+      .slice(0, 14);
+    if (!paragraphs.length) return;
+    const pairs = await translateParagraphs(paragraphs, to);
+    if (pairs.length) {
+      await store.putPageTranslation({ key, bookId: r.meta.id, page, to, at: Date.now(), pairs }).catch(() => {});
+    } else {
+      this.prefetchFailed = { ...(this.prefetchFailed || {}), [key]: Date.now() };
+    }
+  }
+
+  /** What this page was translated as, when she read it with a connection. */
+  async savedFor(text) {
+    const r = this.app.reader;
+    if (!r.isOpen || !r.meta) return null;
+    const page = r.pageHere();
+    const to = this.translateTarget();
+    const rec = await store.getPageTranslation(r.meta.id, page, to).catch(() => null);
+    if (!rec || !rec.pairs || !rec.pairs.length) return null;
+    const hit = cachedFor(rec.pairs, text);
+    return hit ? { ...hit, page, to } : null;
+  }
+
+  async forgetPage() {
+    const r = this.app.reader;
+    if (!r.isOpen || !r.meta) return;
+    await store.dropPageTranslation(r.meta.id, r.pageHere(), this.translateTarget()).catch(() => {});
+    $('tr-out').hidden = true;
+    $('tr-out-foot').hidden = true;
+    this.sayTranslate('Forgotten: this page will be translated again next time it is opened with a connection.');
+    this.prefetchKey = null;
+  }
+
+  async forgetAllPages() {
+    await store.dropTranslations().catch(() => {});
+    $('tr-out').hidden = true;
+    $('tr-out-foot').hidden = true;
+    this.sayTranslate('All saved page translations are gone from this device.');
+    this.prefetchKey = null;
   }
 
   /** The language asked for last time, kept for the next passage. */
@@ -100,6 +174,38 @@ export class ExtraUI {
     } catch {}
   }
 
+  /**
+   * One word picked: what it means and how it is said, from the copy of the dictionary on the device. Nothing here
+   * waits on a connection - that is the whole point of it.
+   */
+  async fillDict(passage) {
+    const card = $('tr-dict');
+    if (!card) return;
+    card.hidden = true;
+    $('tr-dict-state').hidden = true;
+    if (!pickedWord(passage)) return;
+    const hit = await lookUp(passage);
+    if (this.trText !== passage) return; // (she has picked something else since)
+    if (!hit) {
+      $('tr-word').textContent = pickedWord(passage);
+      $('tr-ipa').textContent = '';
+      $('tr-gloss').textContent = '';
+      $('tr-ar').hidden = true;
+      $('tr-dict-state').textContent = 'Not in the dictionary that comes with the app.';
+      $('tr-dict-state').hidden = false;
+      card.hidden = false;
+      this.placeTranslate();
+      return;
+    }
+    $('tr-word').textContent = hit.word;
+    $('tr-ipa').textContent = hit.ipa || '';
+    $('tr-gloss').textContent = hit.gloss || '';
+    $('tr-ar').hidden = !hit.ar;
+    if (hit.ar) $('tr-ar').textContent = hit.ar;
+    card.hidden = false;
+    this.placeTranslate();
+  }
+
   openTranslate(text = null) {
     const r = this.app.reader;
     const passage = (text || (r.picked ? r.pickedText() : '') || '').trim();
@@ -110,6 +216,7 @@ export class ExtraUI {
     const box = r.picked ? r.pickedBox() : null; // (where she picked, before the picking goes)
     if (r.picked) r.dropPicked();
     this.trText = passage;
+    this.fillDict(passage);
     $('tr-src').textContent = passage.length > 240 ? passage.slice(0, 240) + '…' : passage;
     $('tr-lang').value = this.translateTarget();
     $('tr-out').textContent = '';
@@ -197,15 +304,31 @@ export class ExtraUI {
     const foot = $('tr-out-foot');
     const btn = $('tr-go');
     if (!navigator.onLine) {
-      // No connection: the way out is the share sheet, which carries the sentence to the iPhone's own Translate (or a
-      // Shortcut using it), and that works on the device with no connection. The clipboard is the second way out.
+      // No connection: if this page was translated while there was one, the words she picked are already known.
+      const saved = await this.savedFor(this.trText);
+      if (saved) {
+        out.textContent = saved.r;
+        out.dir = saved.to === 'ar' ? 'rtl' : 'auto';
+        out.hidden = false;
+        foot.hidden = false;
+        $('tr-forget').hidden = false;
+        $('tr-forget-all').hidden = false;
+        this.sayTranslate('Saved when you opened this page, so it works with no connection.');
+        this.syncTranslate();
+        this.placeTranslate();
+        return;
+      }
+      // A page never opened with a connection: the share sheet carries the sentence to the iPhone's own Translate (or
+      // a Shortcut using it), which works on the device with no connection. The clipboard is the second way out.
       this.sayTranslate(
-        'No connection, so it cannot be translated here. Send the sentence to Translate instead — it runs on the device and works offline once its language is downloaded. iOS opens it outside this page: one tap out, one tap back.',
+        'No connection, and this page was not translated while you were online. Send the sentence to Translate instead — it runs on the device and works offline. iOS opens it outside this page: one tap out, one tap back.',
       );
       this.syncTranslate();
       this.placeTranslate();
       return;
     }
+    $('tr-forget').hidden = true;
+    $('tr-forget-all').hidden = true;
     const kept = remembered(this.trText, to);
     if (kept) {
       out.textContent = kept;

@@ -74,6 +74,9 @@
   </div>
 </nav>
 <button type="button" id="tray-mini" aria-label="Tools"></button>
+<!-- The way to the translation that does not depend on the selection bar: it is in the app's own layer, at a
+     fixed spot, so it shows wherever the selection is and whatever the browser does with its own selection UI. -->
+<button type="button" id="tr-chip" hidden><span data-i="translate"></span>Translate</button>
 
 <div class="pop menu" id="add-menu" role="menu" hidden>
   <button type="button" role="menuitem" id="add-files"><span data-i="file"></span>Files</button>

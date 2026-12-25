@@ -12,7 +12,7 @@ import { drop } from './pagestore.js';
 import { drop as dropText } from './textstore.js';
 
 const DB_NAME = 'folio-library';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 let dbp = null;
 
 function open() {
@@ -31,6 +31,12 @@ function open() {
       // (2) what you wrote about a passage: a note of your own, beside the ink and the highlights
       if (!db.objectStoreNames.contains('notes')) {
         const s = db.createObjectStore('notes', { keyPath: 'id' });
+        s.createIndex('bookId', 'bookId', { unique: false });
+      }
+      // (3) pages already translated while there was a connection, so a page she has read can still be translated
+      // offline. Kept per book, per page, per language.
+      if (!db.objectStoreNames.contains('translations')) {
+        const s = db.createObjectStore('translations', { keyPath: 'key' });
         s.createIndex('bookId', 'bookId', { unique: false });
       }
     };
@@ -217,4 +223,43 @@ export async function countNotes() {
   const out = new Map();
   for (const n of rows) out.set(n.bookId, (out.get(n.bookId) || 0) + 1);
   return out;
+}
+
+// ------------------------------------------------------------------ pages translated while there was a connection
+/** { key, bookId, page, to, at, pairs: [{ q, r }] } - one page of a book in one language. */
+export function getPageTranslation(bookId, page, to) {
+  return tx(['translations'], 'readonly', (t) => reqP(t.objectStore('translations').get(`${bookId}|${page}|${to}`))).then((r) => r || null);
+}
+
+export function putPageTranslation(rec) {
+  return tx(['translations'], 'readwrite', (t) => {
+    t.objectStore('translations').put(rec);
+    commit(t);
+  });
+}
+
+export function dropPageTranslation(bookId, page, to) {
+  return tx(['translations'], 'readwrite', (t) => {
+    t.objectStore('translations').delete(`${bookId}|${page}|${to}`);
+    commit(t);
+  });
+}
+
+/** Forget every page of a book, or every page of every book when no book is given. */
+export function dropTranslations(bookId = null) {
+  return tx(['translations'], 'readwrite', (t) => {
+    const store = t.objectStore('translations');
+    if (!bookId) {
+      store.clear();
+      return;
+    }
+    const req = store.index('bookId').getAllKeys(IDBKeyRange.only(bookId));
+    req.onsuccess = () => {
+      for (const k of req.result || []) store.delete(k);
+    };
+  });
+}
+
+export async function countTranslations() {
+  return tx(['translations'], 'readonly', (t) => reqP(t.objectStore('translations').count()));
 }
