@@ -72,7 +72,10 @@ export async function lookUp(picked) {
   if (/([b-df-hj-np-tv-z])\1$/.test(base)) tries.push(base.slice(0, -1)); // (stopped -> stop)
   for (const t of tries) {
     const hit = db[t];
-    if (hit) return { word: t, gloss: meanings[hit[0]] || '', ipa: hit[1] || '', ar: hit[2] || '' };
+    if (hit) {
+      const ar = Array.isArray(hit[2]) ? hit[2] : hit[2] ? [hit[2]] : [];
+      return { word: t, gloss: meanings[hit[0]] || '', ipa: typeof hit[1] === 'string' ? hit[1] : '', ar: ar.join('، ') };
+    }
   }
   return null;
 }
