@@ -4,9 +4,34 @@
 import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
-import { LANGS, canHandOff, handOff, onlineTranslate, remembered, remember, translateParagraphs, cachedFor } from './translate.js';
+import { LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor } from './translate.js';
 import { lookUp, loadDictionary, pickedWord, dictionaryLoaded, lookedUp, keepLookUp } from './dictionary.js';
 import { packLookUp, packInstalled } from './pack.js';
+
+/** The page's text in blocks of about `size` characters, cut at line ends and never inside a word. */
+function blocks(text, size) {
+  const lines = String(text || '').split('\n');
+  const out = [];
+  let cur = '';
+  for (const line of lines) {
+    const l = line.replace(/\s+/g, ' ').trim();
+    if (!l) {
+      if (cur) {
+        out.push(cur);
+        cur = '';
+      }
+      continue;
+    }
+    if (!cur) cur = l;
+    else if (cur.length + 1 + l.length <= size) cur += ' ' + l;
+    else {
+      out.push(cur);
+      cur = l;
+    }
+  }
+  if (cur) out.push(cur);
+  return out.filter((p) => p.length > 2);
+}
 import { clamp } from './anim.js';
 import * as store from './store.js';
 
@@ -112,18 +137,25 @@ export class ExtraUI {
     if (key === this.prefetchKey) return;
     const failed = (this.prefetchFailed && this.prefetchFailed[key]) || 0;
     if (failed && Date.now() - failed < 10 * 60 * 1000) return; // (a page that did not answer is left alone for a while)
-    this.prefetchKey = key;
     const kept = await store.getPageTranslation(r.meta.id, page, to).catch(() => null);
-    if (kept) return;
+    if (kept) {
+      this.prefetchKey = key;
+      return;
+    }
     const text = await pageWords(r, page).catch(() => null);
-    if (!text) return; // (a page with no text layer has nothing to translate)
-    const paragraphs = text
-      .split(/\n{2,}/)
-      .map((p) => p.replace(/\s+/g, ' ').trim())
-      .filter((p) => p.length > 2)
-      .slice(0, 14);
+    if (!text) return; // (a page with no text layer has nothing to translate - and the next tick may find the text)
+    // In blocks she can be answered from: a line of a PDF is not a sentence, and a whole page in one piece is no use
+    // when she picks one sentence out of it. Blocks of a few lines, so what comes back belongs to what she points at.
+    const paragraphs = blocks(text, 420).slice(0, 24);
     if (!paragraphs.length) return;
-    const pairs = await translateParagraphs(paragraphs, to);
+    this.prefetchKey = key; // (from here it is this page's turn: it is not tried again until it is done or has failed)
+    this.prefetchBusy = key;
+    let pairs = [];
+    try {
+      pairs = await translateParagraphs(paragraphs, to);
+    } finally {
+      if (this.prefetchBusy === key) this.prefetchBusy = null;
+    }
     if (pairs.length) {
       await store.putPageTranslation({ key, bookId: r.meta.id, page, to, at: Date.now(), pairs }).catch(() => {});
     } else {
@@ -242,6 +274,11 @@ export class ExtraUI {
     else if (filled) $('tr-dict-note').textContent = 'Looked up once, and kept on this device.';
     card.hidden = false;
     this.placeTranslate();
+  }
+
+  /** The page's text in blocks of a few lines each: what a picked sentence is answered from. */
+  static blocksOf(text, size) {
+    return blocks(text, size);
   }
 
   /** A word the dictionary does not have, asked of the translator once. -> the Arabic, or ''. */
@@ -364,6 +401,29 @@ export class ExtraUI {
         $('tr-forget').hidden = false;
         $('tr-forget-all').hidden = false;
         this.sayTranslate('Saved when you opened this page, so it works with no connection.');
+        this.syncTranslate();
+        this.placeTranslate();
+        return;
+      }
+      // The page was translated as she read it, a block at a time: the block holding her words is already known.
+      const near = rememberedNear(this.trText, to);
+      if (near) {
+        out.textContent = near;
+        out.dir = to === 'ar' ? 'rtl' : 'auto';
+        out.hidden = false;
+        foot.hidden = false;
+        $('tr-forget').hidden = false;
+        $('tr-forget-all').hidden = false;
+        this.sayTranslate('Translated while you read this page, so it works with no connection.');
+        this.syncTranslate();
+        this.placeTranslate();
+        return;
+      }
+      // Being translated right now, on this page: say so rather than that it was never translated.
+      const r0 = this.app.reader;
+      const busy = this.prefetchBusy === `${r0.meta && r0.meta.id}|${r0.pageHere()}|${to}`;
+      if (busy) {
+        this.sayTranslate('This page is being translated now. Give it a moment and pick the words again.');
         this.syncTranslate();
         this.placeTranslate();
         return;

@@ -164,6 +164,29 @@ export function remembered(text, to) {
   }
 }
 
+/** The nearest passage already translated into this language that holds these words (or is held by them). */
+export function rememberedNear(text, to) {
+  const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const want = norm(text);
+  if (!want) return null;
+  let all = [];
+  try {
+    all = JSON.parse(localStorage.getItem(KEY) || '[]');
+  } catch {
+    return null;
+  }
+  let best = null;
+  for (const x of all) {
+    if (!x || x.to !== to) continue;
+    const q = norm(x.q);
+    if (!q) continue;
+    if (q === want) return x.r;
+    if (q.includes(want) && (!best || q.length < norm(best.q).length)) best = x;
+    else if (want.includes(q) && (!best || q.length > norm(best.q).length)) best = x;
+  }
+  return best ? best.r : null;
+}
+
 export function remember(text, to, result) {
   try {
     const all = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => !(x.to === to && x.q === text));
