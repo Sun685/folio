@@ -144,8 +144,9 @@ export class ReaderFit {
   readPose(out, z = this.zoom) {
     const fit = this.readFit();
     const d = this.d;
-    // flatten the tilt when zoomed in so text is not foreshortened
-    const pitch = lerp(READ_PITCH, -5 * DEG, smoothstep(1.02, 1.7, z));
+    // flatten the tilt when zoomed in so text is not foreshortened - and when both pages are read on a screen held
+    // on its side, where the spread itself is the reading view (and the page has to come out the shape it is)
+    const pitch = lerp(READ_PITCH, -5 * DEG, this.spreadLevel ? 1 : smoothstep(1.02, 1.7, z));
     out.quat.setFromEuler(_e.set(pitch, 0, 0, 'YXZ'));
     out.scale = fit.scale;
     // anchor: the gutter, a little above the boards

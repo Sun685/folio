@@ -14,6 +14,7 @@ const MARGIN = 0.88; // of a page's width from the spine: its outer margin begin
 const SIDE = 0.1; // of the screen's width, at either side
 
 const _p = new THREE.Vector3();
+const _c = new THREE.Vector3();
 const _view = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), scale: 1 };
 
 export class View {
@@ -49,20 +50,82 @@ export class View {
     return { x: mid.x - app.cameraBase.x, y: (top + foot) / 2 - app.cameraBase.y, w: d.Wp * scale * k, h: (top - foot) * k, cm: scale * k };
   }
 
+  /**
+   * A page's box on the screen at zoom z: where the camera actually draws it, corners and all. The book is pitched
+   * back as it lies on the table, so its height on the screen is not the height of the page - measuring the corners
+   * the way the camera sees them is the only way to know what fits.
+   */
+  pageBox(side, z) {
+    const { app, d } = this;
+    const cam = this._boxCam || (this._boxCam = new THREE.PerspectiveCamera());
+    cam.fov = app.camera.fov;
+    cam.aspect = app.width / app.height;
+    cam.zoom = z; // (the zoom is the camera's own, not the book's scale: see the frame in main.js)
+    cam.near = 1;
+    cam.far = 1200;
+    cam.position.copy(app.cameraBase);
+    cam.quaternion.identity(); // (the reading camera looks straight in)
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    const { pos, quat, scale } = this.readPose(_view, z);
+    const cx = (side ? 0.5 : -0.5) * d.Wp;
+    let l = Infinity;
+    let r = -Infinity;
+    let t = Infinity;
+    let b = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      _c.set(cx + (i & 1 ? 0.5 : -0.5) * d.Wp, (i & 2 ? 0.5 : -0.5) * d.Hp, d.tp * 0.5)
+        .sub(d.center)
+        .multiplyScalar(scale)
+        .applyQuaternion(quat)
+        .add(pos)
+        .project(cam);
+      const x = ((_c.x + 1) / 2) * app.width;
+      const y = ((1 - _c.y) / 2) * app.height;
+      if (x < l) l = x;
+      if (x > r) r = x;
+      if (y < t) t = y;
+      if (y > b) b = y;
+    }
+    return { l, r, t, b, w: r - l, h: b - t };
+  }
+
   /** The screen, the book or its flags have changed: is there room for one page only, and how large is it? */
   measureView() {
     const { app, d } = this;
     const W = app.width - 2 * ROOM.side;
     const H = app.height - ROOM.top - ROOM.bottom;
-    let z = 1;
-    let up = 0;
-    if (app.height > 1.05 * app.width)
-      for (let i = 0; i < 6; i++) {
-        const p = this.pageAt(1, z);
-        up = this.flagsUp ? (FLAG.H - FLAG.STUCK + 0.15) * (d.Hc / 22.6) * p.cm : 0;
-        z *= Math.min(W / p.w, (H - up) / p.h);
+    const upright = app.height > 1.05 * app.width;
+    // (a page is not a flat sheet: it lifts towards the spine, so it covers a little more of the screen than the
+    // corners of its plane say. This much more, measured on a phone.)
+    const CURL = 1.045;
+    this.spreadLevel = !upright; // (both pages on their side: the spread is the reading view, and it is read flat)
+    const flagRoom = (z) => (this.flagsUp ? (FLAG.H - FLAG.STUCK + 0.15) * (d.Hc / 22.6) * this.pageAt(1, z).cm : 0);
+    // The page's size on the screen is not proportional to z - it is a perspective projection, and the book is
+    // pitched - so the scale is found by halving the range until the page as it will be drawn fits.
+    const fits = (z) => {
+      if (upright) {
+        const p = this.pageBox(1, z);
+        return p.w * CURL <= W && p.h * CURL <= H - flagRoom(z);
       }
-    this.alone = z > WORTH ? Math.min(z, 4) : 0;
+      // on its side: both pages are shown, and the two of them together have to fit the screen
+      const a = this.pageBox(0, z);
+      const b = this.pageBox(1, z);
+      return (b.r - a.l) * CURL <= W && Math.max(a.h, b.h) * CURL <= H;
+    };
+    let lo = 0.2;
+    let hi = 4;
+    for (let i = 0; i < 22; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    const z = lo;
+    const up = upright ? flagRoom(z) : 0;
+    // upright: one page, as large as the screen allows. On its side: both of them, fitted.
+    this.alone = upright && z > WORTH ? Math.min(z, 4) : 0;
+    // the scale the book is drawn at when it is not one page filling the screen (see setRest)
+    this.fitZ = Math.max(0.2, Math.min(z, 4));
     this.flagRoom = up;
     if (!this.alone) this.both = false;
     this.side = this.sideOf(this.s, this.side);
@@ -78,7 +141,7 @@ export class View {
   }
 
   setRest() {
-    if (!this.solo) this.rest = { z: 1, x: 0, y: 0 };
+    if (!this.solo) this.rest = { z: this.fitZ || 1, x: 0, y: 0 };
     else {
       const z = this.alone;
       const p = this.pageAt(this.side, z);
