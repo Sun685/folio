@@ -6,6 +6,7 @@ import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
 import { LANGS, canHandOff, handOff, onlineTranslate, remembered, remember, translateParagraphs, cachedFor } from './translate.js';
 import { lookUp, loadDictionary, pickedWord, dictionaryLoaded, lookedUp, keepLookUp } from './dictionary.js';
+import { packLookUp, packInstalled } from './pack.js';
 import { clamp } from './anim.js';
 import * as store from './store.js';
 
@@ -194,6 +195,15 @@ export class ExtraUI {
     const base = picked.toLowerCase().replace(/\u2019/g, "'");
     let ar = hit ? hit.ar : '';
     let filled = false;
+    let fromPack = false;
+    if (!ar) {
+      // the pack, if she has downloaded it, before anything is asked of a service
+      const pack = await packLookUp(base);
+      if (pack.ar) {
+        ar = pack.ar;
+        fromPack = true;
+      }
+    }
     if (!ar) {
       const kept = lookedUp(base);
       if (kept) {
@@ -227,8 +237,9 @@ export class ExtraUI {
     $('tr-gloss').textContent = hit ? hit.gloss || '' : '';
     $('tr-ar').hidden = !ar;
     if (ar) $('tr-ar').textContent = ar;
-    $('tr-dict-note').hidden = !filled;
-    if (filled) $('tr-dict-note').textContent = 'Looked up once, and kept on this device.';
+    $('tr-dict-note').hidden = !(filled || fromPack);
+    if (fromPack) $('tr-dict-note').textContent = 'Arabic from the FreeDict pack (GPL), which you downloaded.';
+    else if (filled) $('tr-dict-note').textContent = 'Looked up once, and kept on this device.';
     card.hidden = false;
     this.placeTranslate();
   }

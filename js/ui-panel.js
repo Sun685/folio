@@ -10,6 +10,7 @@ import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.js';
 import { geminiKey, setGeminiKey } from './translate.js';
 import { forgetLookedUp, countedLookedUp } from './dictionary.js';
+import { packInstalled, installPack, removePack, packAbout, PACK_URL, PACK_NOTICE } from './pack.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
 import { $, choose, esc, field, fill, slider, typing } from './ui-common.js';
@@ -255,6 +256,9 @@ export class PanelUI {
              <span style="display:flex;gap:6px"><button type="button" class="btn" id="st-key-save">Save</button><button type="button" class="btn ghost" id="st-key-clear" hidden>Remove</button></span></div>
            <div class="line" style="margin-top:6px"><span class="quiet" id="st-words">No words looked up yet.</span>
              <button type="button" class="btn ghost" id="st-words-clear" hidden>Forget them</button></div>
+           <div class="line" style="margin-top:10px"><span>Arabic pack<br><span class="quiet" id="st-pack-state">Not downloaded.</span></span>
+             <span style="display:flex;gap:6px"><button type="button" class="btn" id="st-pack-get">Download</button><button type="button" class="btn ghost" id="st-pack-drop" hidden>Remove</button></span></div>
+           <p class="quiet">A second dictionary, 0.7 MB, for the words the app's own does not have: it takes the Arabic from about six words in ten to more than nine in ten. It is FreeDict's English-Arabic dictionary, which is <b>GPL</b> (version 2 or later) - free to use, share and change under that licence. It is not part of the app: it is fetched only when you press Download, kept on this device, and deleted when you press Remove. <a id="st-pack-notice" href="dict/eng-ara-NOTICE.txt" target="_blank" rel="noopener">Its notice, version and source</a>. Source: <a href="https://freedict.org/downloads/" target="_blank" rel="noopener">freedict.org</a>.</p>
            <p class="quiet">The key is kept on this device only - not in your books, not in a backup. With a key, translations come from Gemini; without one they use the free service. Replace it by pasting a new one and saving.</p>
          </section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
@@ -310,6 +314,41 @@ export class PanelUI {
       forgetLookedUp();
       showWords();
       app.ui.toast('Looked-up words forgotten', 2400);
+    });
+    const packState = body.querySelector('#st-pack-state');
+    const packGet = body.querySelector('#st-pack-get');
+    const packDrop = body.querySelector('#st-pack-drop');
+    const showPack = async () => {
+      const has = await packInstalled();
+      packDrop.hidden = !has;
+      packGet.hidden = has;
+      if (!has) {
+        packState.textContent = 'Not downloaded.';
+        return;
+      }
+      const about = await packAbout();
+      packState.textContent = about && about.version
+        ? `Downloaded, version ${about.version} (GPL-2.0-or-later).`
+        : 'Downloaded.';
+    };
+    showPack();
+    packGet.addEventListener('click', async () => {
+      packGet.disabled = true;
+      packState.textContent = 'Downloading…';
+      try {
+        await installPack();
+        await showPack();
+        app.ui.toast('Arabic pack downloaded', 2600);
+      } catch (err) {
+        packState.textContent = 'Could not download it just now. Try again with a connection.';
+      } finally {
+        packGet.disabled = false;
+      }
+    });
+    packDrop.addEventListener('click', async () => {
+      await removePack();
+      await showPack();
+      app.ui.toast('Arabic pack removed from this device', 2600);
     });
     body.querySelector('#st-save').addEventListener('click', () => app.backUp());
     body.querySelector('#st-back').addEventListener('click', () => $('backup-input').click());

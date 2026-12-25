@@ -1,0 +1,35 @@
+FreeDict English–Arabic dictionary, version 0.6.3
+=================================================
+
+This file (eng-ara-pack.json.gz) is a separate, optional data pack for Folio. It is NOT part of the
+app and is not downloaded with it. The app fetches it only when you press "Download the Arabic pack"
+in Settings, and it is deleted from the device when you press "Remove".
+
+What it is
+----------
+The English–Arabic dictionary from the FreeDict project, converted to Folio's JSON shape
+(word -> up to four Arabic meanings). 87,360 headwords.
+
+Licence
+-------
+GNU General Public License, version 2 or later (GPL-2.0-or-later).
+
+This data pack is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 2 of the
+License, or (at your option) any later version.
+
+This data pack is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License for more details.
+
+The full text of the licence: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+The licence as shipped by the FreeDict project: dict/eng-ara-COPYING (in this folder).
+
+Source
+------
+FreeDict, https://freedict.org/ and https://github.com/freedict/fd-dictionaries
+Dictionary: eng-ara, release 0.6.3, https://freedict.org/downloads/
+
+The GPL covers this data pack alone. Nothing else in Folio is relicensed by it, and the app's own
+dictionary (dict/dict-en.json.gz: WordNet 3.1, CC BY 4.0, and the English Wiktionary extract,
+CC BY-SA) does not contain any of this data.
