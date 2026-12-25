@@ -52,6 +52,10 @@ export const ICON = {
   more: svg(`<path d="M5.6 12h.01M12 12h.01M18.4 12h.01" stroke-width="2.6"/>`),
   translate: svg('<path d="M3.4 5.6h9M7.9 3.5v2.1M10.3 5.6c0 3.7-2.7 6.8-6.6 8.4M5.2 9.3c1.1 2.2 3 3.6 5.3 4.4"/><path d="M12.5 20.5 16.8 9.9l4.3 10.6M14.1 17.2h5.4"/>'),
   camera: svg('<path d="M3.8 8.6h3.3l1.4-2.3h6.9l1.4 2.3h3.4v10.3H3.8z"/><circle cx="12" cy="13.4" r="3.4"/>'),
+  // a voice note: a small microphone, and the same one at play
+  voice: svg('<path d="M12 4.2a2.6 2.6 0 0 1 2.6 2.6v5a2.6 2.6 0 0 1-5.2 0v-5A2.6 2.6 0 0 1 12 4.2z"/><path d="M6.8 11.4a5.2 5.2 0 0 0 10.4 0M12 16.6v3.2M9.2 19.8h5.6"/>'),
+  play: svg('<path d="M8.6 5.4v13.2l10-6.6z"/>'),
+  stop: svg('<rect x="7" y="7" width="10" height="10" rx="1.6"/>'),
   note: svg('<path d="M5.2 3.6h9.2L19 8.1v12.3H5.2zM14 3.8v4.6h4.6"/><path d="M7.9 12.6h7.6M7.9 15.8h5.2"/>'),
   // the ends of a slider
   small: svg('<path d="M8.4 16.4 12 7.4l3.6 9M9.6 13.4h4.8"/>'),

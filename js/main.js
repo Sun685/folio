@@ -25,8 +25,14 @@ import { PaperMaps } from './papermaps.js';
 import { resetBook } from './textbook.js';
 import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.js';
 import { clamp, lerp } from './anim.js';
+import { zip } from './zip.js';
 
 const DEG = Math.PI / 180;
+/** How long a recording is, as a reader says it: 0:07, 1:42. */
+const clock = (ms) => {
+  const s = Math.max(0, Math.round((ms || 0) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 const FOV = 18;
 
 /** Two colours the same but for rounding? */
@@ -934,8 +940,24 @@ class App {
       this.ui.toast('Exporting…', 6000);
       // what you wrote goes with the book (notespdf.js): its own pages at the end, and a file inside the PDF as well
       const notes = await store.notesFor(meta.id).catch(() => []);
+      const voices = await store.voicesFor(meta.id).catch(() => []);
       const open = this.reader.isOpen && this.reader.meta.id === meta.id;
-      const named = notes.map((n) => ({ ...n, pageName: open ? this.reader.pageName(n.page) : String(n.page) }));
+      const byId = new Map(voices.map((v) => [v.id, v]));
+      // a voice note cannot go inside the PDF in any way a reader would play, so it travels beside it: the notes pages
+      // name the recording, and the recording goes in the same bundle under that name
+      const files = [];
+      let vi = 0;
+      const named = notes.map((n) => {
+        const pageName = open ? this.reader.pageName(n.page) : String(n.page);
+        const v = n.voiceId ? byId.get(n.voiceId) : null;
+        if (!v) return { ...n, pageName };
+        vi++;
+        const ext = /mp4|m4a|aac/.test(v.mime || '') ? 'm4a' : 'webm';
+        const file = `voice-${n.page}-${vi}.${ext}`;
+        files.push({ name: file, blob: v.blob, ms: v.ms, page: n.page, quote: n.quote || '' });
+        const said = `[Voice note: ${file}, ${clock(v.ms)}]`;
+        return { ...n, pageName, text: n.text ? `${n.text}\n${said}` : said };
+      });
       const { blob, name, count, notePages, noteAnnots } = await exportAnnotated(meta, named);
       const said = [
         count ? `${count} mark${count === 1 ? '' : 's'}` : '',
@@ -944,7 +966,28 @@ class App {
       ]
         .filter(Boolean)
         .join(' and ');
-      if (await this.giveFile(new File([blob], name, { type: 'application/pdf' }), meta.title)) this.ui.toast(said ? `Shared with ${said}` : 'Exported');
+      if (!files.length) {
+        if (await this.giveFile(new File([blob], name, { type: 'application/pdf' }), meta.title)) this.ui.toast(said ? `Shared with ${said}` : 'Exported');
+        return;
+      }
+      // the book, its notes, and the recordings beside them, in one file she can keep or send
+      const index = [
+        `${meta.title || 'A book'} - voice notes`,
+        '',
+        ...files.map((f) => `${f.name}  page ${f.page}  ${clock(f.ms)}${f.quote ? `  "${f.quote.slice(0, 90)}"` : ''}`),
+        '',
+        'Each recording plays in any player that handles WebM/Opus (or M4A). The PDF beside them names each one on its',
+        'notes pages, so a note and its recording can be matched up.',
+      ].join('\n');
+      const bundle = await zip(
+        [{ name, blob }, ...files.map((f) => ({ name: f.name, blob: f.blob })), { name: 'voice-notes.txt', blob: new Blob([index], { type: 'text/plain' }) }],
+        (i) => this.ui.toast('Packing…', 6000, (i + 0.5) / (files.length + 2)),
+      );
+      const zipName = name.replace(/\.pdf$/i, '') + ' with voice notes.zip';
+      this.ui.hideToast();
+      if (await this.giveFile(new File([bundle], zipName, { type: 'application/zip' }), meta.title)) {
+        this.ui.toast(`${files.length} voice note${files.length === 1 ? '' : 's'} went with the book`, 3200);
+      }
     } catch (err) {
       console.error(err);
       this.ui.toast('Export failed: ' + (err.message || err));

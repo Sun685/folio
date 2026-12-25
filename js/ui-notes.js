@@ -6,6 +6,8 @@ import { clamp } from './anim.js';
 import { $, esc } from './ui-common.js';
 
 const newId = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const MAX_MS = 3 * 60 * 1000; // a voice note is a thought, not a recording session
+const MAX_BYTES = 6 * 1024 * 1024; // and it has to fit on the device beside the book
 
 export class NotesUI {
   initNotes() {
@@ -18,6 +20,13 @@ export class NotesUI {
         <div class="sheet-head"><h2 id="note-title">New note</h2><button type="button" class="ib" id="note-close" aria-label="Close"></button></div>
         <p class="sheet-quote" id="note-quote" hidden dir="auto"></p>
         <textarea id="note-text" dir="auto" rows="5" placeholder="Write what you think…" autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
+        <div class="note-voice">
+          <button type="button" class="btn" id="note-rec">Record</button>
+          <span class="quiet" id="note-rec-state"></span>
+          <span class="grow"></span>
+          <button type="button" class="btn ghost" id="note-voice-del" hidden>Remove recording</button>
+        </div>
+        <audio id="note-audio" controls hidden></audio>
         <div class="sheet-foot">
           <button type="button" class="btn ghost" id="note-del" hidden>Delete</button>
           <span class="grow"></span>
@@ -33,6 +42,8 @@ export class NotesUI {
     });
     $('note-save').addEventListener('click', () => this.saveNote());
     $('note-del').addEventListener('click', () => this.deleteEditingNote());
+    $('note-rec').addEventListener('click', () => this.toggleRecording());
+    $('note-voice-del').addEventListener('click', () => this.dropVoice());
     // (keys typed here are the note's: they must not turn pages)
     $('note-text').addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -44,6 +55,108 @@ export class NotesUI {
     document.body.appendChild(dots);
     this.noteDots = dots;
     this.noteCache = null;
+  }
+
+
+  // ---------------------------------------------------------------- voice notes
+  /** The microphone, once: asked for the first time she records, and a refusal is said out loud rather than swallowed. */
+  async mic() {
+    if (this.micStream) return this.micStream;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      this.toast('This browser cannot record. Voice notes need a microphone and a browser that allows one.', 4200);
+      return null;
+    }
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      return this.micStream;
+    } catch (err) {
+      const said = err && err.name === 'NotAllowedError'
+        ? 'The microphone is not allowed for Folio. Allow it in the browser’s settings, then record again.'
+        : 'No microphone could be reached. Check that one is connected, then record again.';
+      this.toast(said, 5000);
+      return null;
+    }
+  }
+
+  async toggleRecording() {
+    if (this.rec) return this.stopRecording();
+    const stream = await this.mic();
+    if (!stream) return;
+    let rec;
+    try {
+      const kind = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(
+        (t) => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t),
+      );
+      rec = new MediaRecorder(stream, kind ? { mimeType: kind } : undefined);
+    } catch (err) {
+      this.toast('This browser cannot record a voice note.', 4000);
+      return;
+    }
+    const chunks = [];
+    rec.ondataavailable = (e) => {
+      if (e.data && e.data.size) chunks.push(e.data);
+    };
+    rec.onstop = () => {
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      const ms = Date.now() - this.recStartedAt;
+      this.rec = null;
+      if (!blob.size) {
+        this.sayRecording('Nothing was recorded.', 0);
+        return;
+      }
+      if (blob.size > MAX_BYTES) {
+        this.sayRecording('That recording is too long to keep. Try a shorter one.', 0);
+        return;
+      }
+      this.voiceDraft = { blob, ms, mime: blob.type, bytes: blob.size };
+      this.showVoice(this.voiceDraft);
+      this.sayRecording('', 0);
+      $('note-rec').textContent = 'Record again';
+    };
+    this.rec = rec;
+    this.recStartedAt = Date.now();
+    rec.start();
+    $('note-rec').textContent = 'Stop';
+    this.recTick = setInterval(() => {
+      const ms = Date.now() - this.recStartedAt;
+      this.sayRecording(`Recording… ${Math.floor(ms / 1000)}s`, ms);
+      if (ms > MAX_MS) this.stopRecording();
+    }, 250);
+    this.sayRecording('Recording… 0s', 0);
+  }
+
+  stopRecording() {
+    if (!this.rec) return;
+    clearInterval(this.recTick);
+    try {
+      this.rec.stop();
+    } catch {}
+  }
+
+  sayRecording(text, ms) {
+    const el = $('note-rec-state');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+  }
+
+  /** The recording in hand, playable, with how long it is. */
+  showVoice(v) {
+    const audio = $('note-audio');
+    if (!audio) return;
+    if (this.voiceUrl) URL.revokeObjectURL(this.voiceUrl);
+    this.voiceUrl = v && v.blob ? URL.createObjectURL(v.blob) : null;
+    audio.hidden = !this.voiceUrl;
+    if (this.voiceUrl) audio.src = this.voiceUrl;
+    $('note-voice-del').hidden = !this.voiceUrl;
+    if (this.voiceUrl && v.ms) this.sayRecording(`${Math.round(v.ms / 100) / 10}s recorded`, 0);
+  }
+
+  dropVoice() {
+    this.voiceDraft = null;
+    this.voiceIdToDelete = this.editing && this.editing.voiceId ? this.editing.voiceId : null;
+    this.showVoice(null);
+    $('note-rec').textContent = 'Record';
   }
 
   /** What has been written about this book: [{ id, page, quote, text, u, v, madeAt, changedAt }], by page. */
@@ -98,6 +211,7 @@ export class NotesUI {
       u: draft.u,
       v: draft.v,
       madeAt: draft.madeAt,
+      voiceId: draft.voiceId,
     };
     if (!d.bookId) {
       this.toast('Open a book first', 2200);
@@ -111,6 +225,14 @@ export class NotesUI {
     q.hidden = !d.quote;
     q.textContent = d.quote ? `“${d.quote}”` : '';
     $('note-text').value = d.text;
+    this.voiceDraft = null;
+    this.voiceIdToDelete = null;
+    this.showVoice(null);
+    if (d.voiceId) {
+      store.getVoice(d.voiceId).then((v) => {
+        if (v && this.editing && this.editing.id === d.id) this.showVoice(v);
+      }).catch(() => {});
+    }
     $('note-del').hidden = !d.id;
     this.noteSheet.hidden = false;
     setTimeout(() => $('note-text').focus(), 80);
@@ -125,12 +247,36 @@ export class NotesUI {
     const d = this.editing;
     if (!d) return;
     const text = $('note-text').value.trim();
-    if (!text) {
+    const voice = this.voiceDraft;
+    if (!text && !voice && !d.voiceId) {
       if (d.id) return this.deleteEditingNote();
       return this.closeNote();
     }
     const now = Date.now();
     const note = { ...d, id: d.id || newId(), text, madeAt: d.madeAt || now, changedAt: now };
+    // the recording, if she made one now, goes in beside the words - or on its own
+    if (voice) {
+      note.voiceId = d.voiceId || 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      await store.putVoice({
+        id: note.voiceId,
+        bookId: note.bookId,
+        page: note.page,
+        quote: note.quote || '',
+        u: note.u,
+        v: note.v,
+        ms: voice.ms,
+        mime: voice.mime,
+        bytes: voice.bytes,
+        madeAt: now,
+        blob: voice.blob,
+      });
+    } else if (this.voiceIdToDelete) {
+      await store.deleteVoice(this.voiceIdToDelete).catch(() => {});
+      delete note.voiceId;
+    }
+    this.voiceDraft = null;
+    this.voiceIdToDelete = null;
+    this.showVoice(null);
     await store.putNote(note);
     this.closeNote();
     this.forgetNotes();
@@ -142,6 +288,7 @@ export class NotesUI {
     const d = this.editing;
     if (!d || !d.id) return this.closeNote();
     await store.deleteNote(d.id);
+    if (d.voiceId) await store.deleteVoice(d.voiceId).catch(() => {});
     const page = d.page;
     this.closeNote();
     this.forgetNotes();
@@ -210,7 +357,8 @@ export class NotesUI {
       const v = n.u == null ? 0.07 : (n.v ?? 0.5);
       const q = r.pagePx(n.page, u, v);
       if (!q) return;
-      parts.push(`<button type="button" data-note="${i}" style="left:${Math.round(q[0] - 13)}px;top:${Math.round(q[1] - 13)}px" aria-label="${esc(`Note on page ${r.pageName(n.page)}`)}">${ICON.mark}</button>`);
+      const what = n.voiceId ? 'Voice note' : 'Note';
+      parts.push(`<button type="button" data-note="${i}" style="left:${Math.round(q[0] - 13)}px;top:${Math.round(q[1] - 13)}px" aria-label="${esc(`${what} on page ${r.pageName(n.page)}`)}">${n.voiceId ? ICON.voice : ICON.mark}</button>`);
     });
     dots.innerHTML = parts.join('');
     for (const b of dots.querySelectorAll('[data-note]')) b.addEventListener('click', () => this.openNote(here[+b.dataset.note]));
@@ -226,7 +374,7 @@ export class NotesUI {
       .map(
         (n) => `<li class="written"><button type="button" class="w" data-note-open="${esc(n.id)}">
             ${n.quote ? `<q dir="auto">${esc(n.quote.length > 160 ? n.quote.slice(0, 157) + '…' : n.quote)}</q>` : ''}
-            <span class="t" dir="auto">${esc(n.text)}</span>
+            <span class="t" dir="auto">${n.voiceId ? ICON.voice + ' ' : ''}${esc(n.text)}</span>
             <span class="n">${esc(r.isOpen ? r.pageName(n.page) : n.page)}</span></button></li>`,
       )
       .join('');

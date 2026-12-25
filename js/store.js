@@ -12,7 +12,7 @@ import { drop } from './pagestore.js';
 import { drop as dropText } from './textstore.js';
 
 const DB_NAME = 'folio-library';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 let dbp = null;
 
 function open() {
@@ -35,6 +35,11 @@ function open() {
       }
       // (3) pages already translated while there was a connection, so a page she has read can still be translated
       // offline. Kept per book, per page, per language.
+      // (4) what she said about a passage: a voice note, kept beside the written ones, with the place it belongs to
+      if (!db.objectStoreNames.contains('voices')) {
+        const s = db.createObjectStore('voices', { keyPath: 'id' });
+        s.createIndex('bookId', 'bookId', { unique: false });
+      }
       if (!db.objectStoreNames.contains('translations')) {
         const s = db.createObjectStore('translations', { keyPath: 'key' });
         s.createIndex('bookId', 'bookId', { unique: false });
@@ -147,6 +152,7 @@ export async function deleteBook(id) {
   drop(id);
   dropText(id);
   for (const n of await notesFor(id)) await deleteNote(n.id);
+  await dropVoices(id);
   const keys = await tx(['marks'], 'readonly', (t) =>
     reqP(t.objectStore('marks').index('bookId').getAllKeys(IDBKeyRange.only(id))),
   );
@@ -262,4 +268,59 @@ export function dropTranslations(bookId = null) {
 
 export async function countTranslations() {
   return tx(['translations'], 'readonly', (t) => reqP(t.objectStore('translations').count()));
+}
+
+
+// ------------------------------------------------------------------ voice notes: what you said
+// A voice note is { id, bookId, page, quote?, u?, v?, ms, mime, bytes, madeAt, blob } - the recording itself is a Blob,
+// kept here beside the ink and the written notes, so it survives a reload and plays with no connection.
+
+export function voicesFor(bookId) {
+  return tx(['voices'], 'readonly', (t) => reqP(t.objectStore('voices').index('bookId').getAll(IDBKeyRange.only(bookId))));
+}
+
+export function putVoice(v) {
+  return tx(['voices'], 'readwrite', (t) => {
+    t.objectStore('voices').put(v);
+    commit(t);
+  });
+}
+
+export function deleteVoice(id) {
+  return tx(['voices'], 'readwrite', (t) => {
+    t.objectStore('voices').delete(id);
+    commit(t);
+  });
+}
+
+export function getVoice(id) {
+  return tx(['voices'], 'readonly', (t) => reqP(t.objectStore('voices').get(id))).then((r) => r || null);
+}
+
+/** Every voice note there is. */
+export function allVoices() {
+  return tx(['voices'], 'readonly', (t) => reqP(t.objectStore('voices').getAll()));
+}
+
+/** How much room the recordings take, and how many there are. */
+export async function voiceTotals() {
+  const rows = await tx(['voices'], 'readonly', (t) => reqP(t.objectStore('voices').getAll()));
+  let bytes = 0;
+  for (const r of rows) bytes += r.bytes || (r.blob && r.blob.size) || 0;
+  return { count: rows.length, bytes };
+}
+
+/** Every voice note of a book goes when the book goes. */
+export async function dropVoices(bookId = null) {
+  return tx(['voices'], 'readwrite', (t) => {
+    const st = t.objectStore('voices');
+    if (!bookId) {
+      st.clear();
+      return;
+    }
+    const req = st.index('bookId').getAllKeys(IDBKeyRange.only(bookId));
+    req.onsuccess = () => {
+      for (const k of req.result || []) st.delete(k);
+    };
+  });
 }

@@ -10,6 +10,7 @@ import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.js';
 import { geminiKey, setGeminiKey } from './translate.js';
 import { forgetLookedUp, countedLookedUp } from './dictionary.js';
+import { voiceTotals } from './store.js';
 import { packInstalled, installPack, removePack, packAbout, PACK_URL, PACK_NOTICE } from './pack.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
@@ -261,7 +262,8 @@ export class PanelUI {
            <p class="quiet">A second dictionary, 0.7 MB, for the words the app's own does not have: it takes the Arabic from about six words in ten to more than nine in ten. It is FreeDict's English-Arabic dictionary, which is <b>GPL</b> (version 2 or later) - free to use, share and change under that licence. It is not part of the app: it is fetched only when you press Download, kept on this device, and deleted when you press Remove. <a id="st-pack-notice" href="dict/eng-ara-NOTICE.txt" target="_blank" rel="noopener">Its notice, version and source</a>. Source: <a href="https://freedict.org/downloads/" target="_blank" rel="noopener">freedict.org</a>.</p>
            <p class="quiet">The key is stored on this device only: not in your books, not in a backup, and it never leaves the device except in the call to Google that asks for the translation. With a key, translations come from Gemini; without one - or if Google refuses the call - they come from the free service instead. Replace the key by pasting a new one and saving.</p>
          </section>
-         <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
+         <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div>
+         <div class="line"><span>Voice notes</span><span class="quiet" id="st-voice">none</span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
        </div>
        <div data-pane="help">${HOW}</div>`,
     );
@@ -359,6 +361,15 @@ export class PanelUI {
       setDefaultBinding(b.dataset.material);
       choose(bind, 'material', b.dataset.material);
     });
+    voiceTotals()
+      .then(({ count, bytes }) => {
+        const el = body.querySelector('#st-voice');
+        if (!el) return;
+        el.textContent = count
+          ? `${count} recording${count === 1 ? '' : 's'}, ${bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB'}`
+          : 'none';
+      })
+      .catch(() => {});
     const { storage } = navigator;
     Promise.all([storage && storage.estimate ? storage.estimate() : null, storage && storage.persisted ? storage.persisted() : null])
       .then(([est, kept]) => {
