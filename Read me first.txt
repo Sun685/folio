@@ -1,0 +1,170 @@
+FOLIO — your own copy
+How to open it, and how to keep your books and notes.
+
+------------------------------------------------------------------
+1. OPENING IT ON YOUR LAPTOP
+------------------------------------------------------------------
+Double-click "Start Folio":
+Mac: Start Folio.command (if the Mac refuses it: right-click, Open, Open)
+Windows: Start Folio.bat
+Linux: start.sh
+
+A small black window appears with an address, and Folio opens in your
+browser by itself. Keep that window open while you read; closing it
+(or pressing Ctrl+C in it) stops Folio.
+
+Nothing is installed, nothing is uploaded, nothing costs anything.
+The first time it opens, the browser keeps a copy of the app so that
+it starts again with no internet at all.
+
+------------------------------------------------------------------
+2. OPENING IT ON YOUR IPHONE (SAME WI-FI)
+------------------------------------------------------------------
+In the black window, find the line that begins "On the iPhone:" and
+type that address into Safari on the iPhone, for example
+   http://192.168.1.24:8123
+Both must be on the same Wi-Fi, and the laptop must be awake with the
+window open.
+
+To keep it on the home screen: in Safari tap Share, then
+"Add to Home Screen". It gets an icon and opens without the browser
+bars.
+
+The honest limit: over your Wi-Fi this is a page your laptop serves,
+not an app installed on the phone. If the laptop is asleep or off, the
+icon opens nothing. And because the address is plain http (not https),
+Safari will not keep a permanent offline copy on the iPhone — the app
+lives on the laptop, the phone reads it over Wi-Fi. No internet is
+needed on either device.
+
+------------------------------------------------------------------
+3. BOOKS, HIGHLIGHTS AND NOTES
+------------------------------------------------------------------
+Add books      "+" on the shelf, then Files. PDF, EPUB and plain text.
+Open a book    tap it on the shelf.
+Turn pages     tap the right or left edge of the page, or swipe.
+Highlight      press and hold a word, drag to the end of the passage,
+               then tap a colour.
+By hand        pen, pencil, highlighter or eraser in the bottom bar.
+Write a note   press and hold the words, then the note icon (a page
+               with lines). Or "..." at the top right, then
+               "Note on this page".
+Your notes     "..." then "Your notes". Tap a note to read or change
+               it; tap its page number to go there. A small gold mark
+               in the page's margin shows where a note is.
+Delete a note  open it, then Delete.
+
+Notes are kept on the device, in the browser, together with the book.
+
+------------------------------------------------------------------
+4. TRANSLATING A PASSAGE
+------------------------------------------------------------------
+Press and hold the words, then the translate icon (文A).
+Or "..." then "Translate a passage...".
+
+Tap "Send to Translate". The iPhone's share sheet opens over the page;
+choose "Translate". Apple translates on the phone itself, so this works
+in airplane mode once both language packs are downloaded:
+   Settings > Apps > Translate > Downloaded Languages
+
+If "Translate" is not in the share sheet: scroll to its bottom, tap
+"Edit Actions", and add Translate.
+
+Why not inside the app? Apple does not let a web page call its
+translator. Handing the words to the system is the only way to use the
+phone's own, offline translation.
+
+The same panel has a second, clearly marked option that translates
+online through a public service. It needs a connection and it is not
+the main button.
+
+------------------------------------------------------------------
+5. SCREENSHOT, AND GETTING THE WORDS OUT
+------------------------------------------------------------------
+"..." then "Screenshot and words". The page is drawn again as a
+picture, with your highlights and ink on it.
+
+"Share the picture"  the share sheet, to save it to Photos.
+"Save it"            to the Files app or the Downloads folder.
+
+To read the words off the picture: open it in Photos and tap the text.
+That is iOS Live Text. It reads English, French, German, Spanish,
+Italian, Portuguese, Dutch, Polish, Turkish, Russian, Greek and the
+major Asian scripts — but NOT Arabic.
+
+"Copy this page's words" is exact and instant, and does work for
+Arabic: it takes the text out of the PDF itself (a scan has no text
+layer, and then the button is greyed out).
+
+For a scanned Arabic page, nothing inside the page reads it well. The
+honest options are the online route, or typing it.
+
+------------------------------------------------------------------
+6. SHARING A BOOK TOGETHER WITH ITS NOTES
+------------------------------------------------------------------
+"..." then "Share with its notes".
+
+You get one PDF. Your highlights and ink are printed onto the pages,
+and at the end there is a "Notes" section: the page numbers, the
+passages you marked, and what you wrote about them. Anyone can open
+it — no app, no account. Arabic notes are drawn as Arabic.
+
+A small notes file also travels inside the PDF, so a later version of
+Folio can read the notes back.
+
+------------------------------------------------------------------
+7. LAPTOP AND IPHONE TOGETHER
+------------------------------------------------------------------
+Automatic sync needs a server or an account, and this copy has
+neither. What works:
+
+Same Wi-Fi: both devices use the same app (the laptop's), so nothing
+needs installing twice. But each browser keeps its own library: the
+books you add on the laptop are not on the phone by themselves.
+
+The backup: Settings > Save a copy. One .zip with every book, your
+marks, your bookmarks and your notes. Send it to the other device
+(AirDrop, iCloud Drive, a cable, email), open Folio there, then
+Settings > Bring one back. Nothing is overwritten: what is missing is
+added, and your notes come back with the books.
+
+Do that when you move between the two, and both stay up to date.
+
+------------------------------------------------------------------
+8. A REAL OFFLINE COPY ON THE IPHONE (ONE-TIME SETUP)
+------------------------------------------------------------------
+Over the http address the phone cannot keep the app: browsers only let a
+page keep an offline copy over https. To get one, with no hosting at all:
+
+Run this once, in this folder:   bash make-cert.sh
+It writes a certificate for this computer. Send folio-cert.pem to the
+iPhone (AirDrop, or email it to yourself), tap it, install the profile.
+Then Settings > General > About > Certificate Trust Settings, and switch
+on full trust for "Folio on this computer".
+
+Start Folio as usual: it now prints https:// addresses. Open that one on
+the phone and add it to the Home Screen. From then on it opens with the
+laptop asleep or off.
+
+Two things to know:
+- The https address is a different library from the http one. Books and
+  notes added over http do not appear there. Pick one and stay on it; a
+  backup moves the library across (section 7).
+- The certificate names this computer's Wi-Fi address. If the router
+  gives the laptop a different address later, run make-cert.sh again.
+
+------------------------------------------------------------------
+9. WHAT WORKS WITH NO INTERNET
+------------------------------------------------------------------
+Laptop (localhost)     everything, once the app has been opened once.
+iPhone over Wi-Fi      everything except the online translation, as
+                       long as the laptop is running. No internet is
+                       needed: the laptop is the server. Over https,
+                       with the certificate trusted (section 8), the
+                       app is kept on the phone and the laptop can be
+                       off.
+Translate hand-off     works offline (downloaded language packs).
+Online translation     needs a connection, and says so when there is
+                       none.
+Reading, notes, ink, bookmarks, screenshots, sharing, backup
+                       all work with no internet.
