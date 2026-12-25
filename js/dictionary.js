@@ -3,7 +3,8 @@
 
 const FILE = 'dict/dict-en.json.gz';
 
-let words = null; // word -> [meaning, said]
+let words = null; // word -> [meaning number, said]
+let meanings = []; // the meanings themselves, each written once
 let loading = null;
 
 /** The file, once. Nothing here throws: a dictionary that will not load is no dictionary, not a broken app. */
@@ -22,6 +23,7 @@ export function loadDictionary() {
         const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
         const data = JSON.parse(await new Response(stream).text());
         words = data && data.w ? data.w : {};
+        meanings = (data && data.g) || [];
         return words;
       } catch {
         if (attempt === 1) return null;
@@ -70,7 +72,7 @@ export async function lookUp(picked) {
   if (/([b-df-hj-np-tv-z])\1$/.test(base)) tries.push(base.slice(0, -1)); // (stopped -> stop)
   for (const t of tries) {
     const hit = db[t];
-    if (hit) return { word: t, gloss: hit[0] || '', ipa: hit[1] || '', ar: hit[2] || '' };
+    if (hit) return { word: t, gloss: meanings[hit[0]] || '', ipa: hit[1] || '', ar: hit[2] || '' };
   }
   return null;
 }
