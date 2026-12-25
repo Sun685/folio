@@ -1201,6 +1201,7 @@ class App {
 
   toggleMagnifier() {
     this.magnifier.enabled = !this.magnifier.enabled;
+    this.lens = null; // (no drag outlives the mode that took it)
     if (this.magnifier.enabled) this.magnifier.point(this.width / 2, this.height / 2, true);
     this.ui.setMagnifier(this.magnifier.enabled);
     this.reader.onZoomSettled(); // (finer pages for it to look at)
@@ -1316,12 +1317,24 @@ class App {
       this.lens = null;
       this.reader.pointerDown({ pointerId: l.id, pointerType: 'touch', clientX: l.x, clientY: l.y, timeStamp: e.timeStamp });
     } else if (this.magnifier.enabled && this.reader.isOpen && e.pointerType === 'touch' && !this.reader.tool && !this.reader.pointers.size) {
-      // take hold of it where the finger is; anywhere else, it comes to the finger
+      // take hold of it where the finger is, and carry it; a touch anywhere else puts it away, so that the page can
+      // always be turned again (a lens that took every touch left no way out of the mode at all)
       const m = this.magnifier;
       const on = m.holds(e.clientX, e.clientY);
-      this.lens = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: on ? m.target.x - e.clientX : 0, dy: on ? m.target.y - e.clientY : -70 };
-      m.point(e.clientX + this.lens.dx, e.clientY + this.lens.dy);
-      this.invalidate();
+      this.lens = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        x0: e.clientX,
+        y0: e.clientY,
+        tap: !on,
+        dx: on ? m.target.x - e.clientX : 0,
+        dy: on ? m.target.y - e.clientY : 0,
+      };
+      if (on) {
+        m.point(e.clientX + this.lens.dx, e.clientY + this.lens.dy);
+        this.invalidate();
+      }
       return;
     }
     if (this.reader.isOpen) {
@@ -1356,10 +1369,19 @@ class App {
     }
     if (this.magnifier.enabled && this.reader.isOpen) {
       if (this.lens && this.lens.id === e.pointerId) {
-        this.magnifier.point(e.clientX + this.lens.dx, e.clientY + this.lens.dy);
-        this.lens.x = e.clientX;
-        this.lens.y = e.clientY;
-        this.invalidate();
+        const l = this.lens;
+        // a touch that sets off from somewhere else is a drag after all: it takes the lens with it, above the finger
+        if (l.tap && Math.hypot(e.clientX - l.x0, e.clientY - l.y0) > 8) {
+          l.tap = false;
+          l.dx = 0;
+          l.dy = -70;
+        }
+        if (!l.tap) {
+          this.magnifier.point(e.clientX + l.dx, e.clientY + l.dy);
+          this.invalidate();
+        }
+        l.x = e.clientX;
+        l.y = e.clientY;
         return;
       }
       if (e.pointerType === 'mouse') {
@@ -1406,7 +1428,10 @@ class App {
 
   onPointerUp(e) {
     if (this.lens && this.lens.id === e.pointerId) {
+      const tap = this.lens.tap;
       this.lens = null;
+      // a touch that went down away from the lens and did not move puts it away
+      if (tap && e.type !== 'pointercancel' && this.magnifier.enabled) this.toggleMagnifier();
       return;
     }
     if (this.reader.isOpen) {

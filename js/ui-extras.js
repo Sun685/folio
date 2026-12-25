@@ -1,9 +1,11 @@
-// What you can do with a passage or a page besides marking it: translate it (handed to the system, which works offline),
-// take the page as a picture and get its words, and share the book with the notes that are in it.
+// What you can do with a passage or a page besides marking it: translate it here, over the page, and stay where you are
+// (the iPhone's own Translate is kept as the fallback for when there is no connection), take the page as a picture and
+// get its words, and share the book with the notes that are in it.
 import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
 import { LANGS, canHandOff, handOff, onlineTranslate, remembered, remember } from './translate.js';
+import { clamp } from './anim.js';
 import * as store from './store.js';
 
 export class ExtraUI {
@@ -37,41 +39,63 @@ export class ExtraUI {
   // ------------------------------------------------------------------ the sheets
   buildTranslateSheet() {
     const el = document.createElement('div');
-    el.className = 'sheet';
-    el.id = 'translate-sheet';
+    el.className = 'pop';
+    el.id = 'tr-pop';
     el.hidden = true;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Translate');
     el.innerHTML = `
-      <div class="sheet-in" role="dialog" aria-modal="true" aria-label="Translate">
-        <div class="sheet-head"><h2>Translate</h2><button type="button" class="ib" id="tr-close" aria-label="Close"></button></div>
-        <p class="sheet-quote" id="tr-src" dir="auto"></p>
-        <button type="button" class="btn primary wide" id="tr-send"></button>
-        <p class="sheet-hint" id="tr-hint"></p>
-        <div class="sheet-foot">
-          <button type="button" class="btn ghost" id="tr-copy">Copy the passage</button>
-          <span class="grow"></span>
-        </div>
-        <details class="sheet-more" id="tr-online">
-          <summary>Translate here instead (needs internet)</summary>
-          <div class="sheet-foot">
-            <select id="tr-lang" aria-label="Translate into"></select>
-            <span class="grow"></span>
-            <button type="button" class="btn" id="tr-go">Translate</button>
-          </div>
-          <p class="sheet-hint" id="tr-offline" hidden>There is no connection, so this cannot work now. The button above still does.</p>
-          <p class="sheet-out" id="tr-out" dir="auto" hidden></p>
-        </details>
+      <div class="tr-head">
+        <h2>Translate</h2>
+        <button type="button" class="ib tr-close" id="tr-close" aria-label="Close"></button>
+      </div>
+      <p class="tr-src" id="tr-src" dir="auto"></p>
+      <div class="tr-row">
+        <label for="tr-lang">Into</label>
+        <select id="tr-lang" aria-label="Translate into"></select>
+        <span class="grow"></span>
+        <button type="button" class="btn primary" id="tr-go">Translate</button>
+      </div>
+      <p class="tr-out" id="tr-out" dir="auto" hidden></p>
+      <div class="tr-foot" id="tr-out-foot" hidden>
+        <button type="button" class="btn ghost" id="tr-copy-out">Copy it</button>
+      </div>
+      <p class="tr-hint" id="tr-state" hidden></p>
+      <div class="tr-fallback" id="tr-fallback">
+        <p class="tr-hint" id="tr-fallback-hint"></p>
+        <button type="button" class="btn" id="tr-send">Send to Translate</button>
       </div>`;
     document.body.appendChild(el);
     this.trSheet = el;
     $('tr-close').innerHTML = ICON.close;
     $('tr-lang').innerHTML = LANGS.map((l) => `<option value="${l.k}">${l.name}</option>`).join('');
     $('tr-close').addEventListener('click', () => this.closeTranslate());
-    el.addEventListener('click', (e) => {
-      if (e.target === el) this.closeTranslate();
+    $('tr-lang').addEventListener('change', () => {
+      this.keepTranslateTarget($('tr-lang').value);
+      if (this.trText) this.translateHere();
     });
-    $('tr-copy').addEventListener('click', () => this.copy($('tr-src').textContent));
+    $('tr-copy-out').addEventListener('click', () => this.copy($('tr-out').textContent));
+    $('tr-go').addEventListener('click', () => this.translateHere());
     $('tr-send').addEventListener('click', () => this.sendToTranslate());
-    $('tr-go').addEventListener('click', () => this.translateOnline());
+    // A connection can come or go while it is open: keep what it says true.
+    const watch = () => this.trSheet && !this.trSheet.hidden && this.syncTranslate();
+    window.addEventListener('online', watch);
+    window.addEventListener('offline', watch);
+  }
+
+  /** The language asked for last time, kept for the next passage. */
+  translateTarget() {
+    try {
+      const k = localStorage.getItem('folio.translateTo');
+      if (k && LANGS.some((l) => l.k === k)) return k;
+    } catch {}
+    return LANGS[0].k;
+  }
+
+  keepTranslateTarget(k) {
+    try {
+      localStorage.setItem('folio.translateTo', k);
+    } catch {}
   }
 
   openTranslate(text = null) {
@@ -81,29 +105,123 @@ export class ExtraUI {
       this.toast('Hold a word to pick a passage first', 2600);
       return;
     }
+    const box = r.picked ? r.pickedBox() : null; // (where she picked, before the picking goes)
     if (r.picked) r.dropPicked();
     this.trText = passage;
-    $('tr-src').textContent = passage.length > 900 ? passage.slice(0, 900) + '…' : passage;
-    const send = $('tr-send');
-    const hint = $('tr-hint');
-    if (canHandOff()) {
-      send.hidden = false;
-      send.textContent = 'Send to Translate';
-      hint.innerHTML =
-        'The share sheet opens over this page: choose <b>Translate</b>. The iPhone translates on the device, so it works with no connection once the language packs are downloaded (Settings → Apps → Translate → Downloaded Languages). If you do not see Translate in the sheet, scroll to <b>Edit Actions</b> and add it.';
-    } else {
-      send.hidden = true;
-      hint.innerHTML = 'This device has no share sheet to hand the words to. Use <b>Copy the passage</b> and paste it into Translate.';
-    }
-    const off = !navigator.onLine;
-    $('tr-offline').hidden = !off;
-    $('tr-go').disabled = off;
+    $('tr-src').textContent = passage.length > 240 ? passage.slice(0, 240) + '…' : passage;
+    $('tr-lang').value = this.translateTarget();
+    $('tr-out').textContent = '';
     $('tr-out').hidden = true;
+    $('tr-out-foot').hidden = true;
+    this.sayTranslate(null);
     this.trSheet.hidden = false;
+    this.trBox = box;
+    this.placeTranslate();
+    this.syncTranslate();
+    // The translation is the point of it, so it starts on its own; the passage is already in hand.
+    this.translateHere();
+  }
+
+  /** Over the words she picked, or under them where there is no room; never over the passage itself. */
+  placeTranslate() {
+    const el = this.trSheet;
+    if (!el || el.hidden) return;
+    const box = this.trBox;
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const above = box ? box.t > h + 24 : true;
+    const y = box ? (above ? box.t - h - 12 : box.b + 12) : (H - h) / 2;
+    const cx = box ? (box.l + box.r) / 2 : W / 2;
+    el.style.left = `${Math.round(clamp(cx - w / 2, 10, Math.max(10, W - w - 10)))}px`;
+    el.style.top = `${Math.round(clamp(y, 64, H - h - 12))}px`;
+    el.style.bottom = 'auto';
+    el.style.setProperty('--from', above ? '8px' : '-8px');
   }
 
   closeTranslate() {
     if (this.trSheet) this.trSheet.hidden = true;
+  }
+
+  /** What can be done here now, and what to offer instead when it cannot be done at all. */
+  syncTranslate() {
+    const off = !navigator.onLine;
+    const can = canHandOff();
+    $('tr-go').disabled = off;
+    const fb = $('tr-fallback');
+    const send = $('tr-send');
+    const hint = $('tr-fallback-hint');
+    // With a connection and no share sheet the in-app route is all there is, so the block would be noise;
+    // offline it is the only way out and always shows, whether or not this device can hand the words off.
+    fb.hidden = !(off || can);
+    fb.classList.toggle('urgent', off);
+    if (can) {
+      hint.innerHTML = off
+        ? 'No connection, so this cannot work now. Send the passage to the iPhone’s <b>Translate</b> app instead: it translates on the device and works offline once the language packs are downloaded. iOS opens Translate outside this page — one tap out, one tap back.'
+        : 'No connection, or it did not come through? Send it to the iPhone’s <b>Translate</b> app: it works offline once the language packs are downloaded. iOS opens Translate outside this page — one tap out, one tap back.';
+      send.hidden = false;
+    } else {
+      hint.innerHTML = off
+        ? 'No connection, so this cannot work now, and this device has no share sheet to hand the passage to. <b>Copy it</b> and paste it into Translate.'
+        : 'This device has no share sheet to hand the passage to. <b>Copy it</b> and paste it into Translate.';
+      send.hidden = true;
+    }
+  }
+
+  sayTranslate(msg) {
+    const el = $('tr-state');
+    if (!el) return;
+    el.hidden = !msg;
+    el.textContent = msg || '';
+  }
+
+  /** The translation itself, over the page she is reading. */
+  async translateHere() {
+    const to = $('tr-lang').value;
+    const out = $('tr-out');
+    const foot = $('tr-out-foot');
+    const btn = $('tr-go');
+    if (!navigator.onLine) {
+      this.sayTranslate('There is no connection, so the passage cannot be translated here now.');
+      this.syncTranslate();
+      return;
+    }
+    const kept = remembered(this.trText, to);
+    if (kept) {
+      out.textContent = kept;
+      out.dir = to === 'ar' ? 'rtl' : 'auto';
+      out.hidden = false;
+      foot.hidden = false;
+      this.sayTranslate(null);
+      this.placeTranslate();
+      return;
+    }
+    const asked = this.trText; // (a slower answer for an older passage is dropped)
+    btn.disabled = true;
+    btn.textContent = 'Translating…';
+    this.sayTranslate(null);
+    out.hidden = true;
+    foot.hidden = true;
+    try {
+      const r = await onlineTranslate(this.trText, to);
+      if (asked !== this.trText) return;
+      remember(asked, to, r);
+      out.textContent = r;
+      out.dir = to === 'ar' ? 'rtl' : 'auto';
+      out.hidden = false;
+      foot.hidden = false;
+      this.placeTranslate();
+    } catch (err) {
+      if (asked !== this.trText) return;
+      this.sayTranslate('The translation did not come through. Try again, or send the passage to Translate below.');
+      this.syncTranslate();
+      $('tr-fallback').classList.add('urgent'); // (the way out has to be visible when the way here failed)
+      this.placeTranslate();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Translate';
+    }
   }
 
   async sendToTranslate() {
@@ -112,32 +230,6 @@ export class ExtraUI {
     else if (res === 'unavailable') {
       this.copy(this.trText);
       this.toast('No share sheet here: the passage is copied — paste it into Translate', 4200);
-    }
-  }
-
-  async translateOnline() {
-    const to = $('tr-lang').value;
-    const out = $('tr-out');
-    const btn = $('tr-go');
-    const kept = remembered(this.trText, to);
-    if (kept) {
-      out.textContent = kept;
-      out.hidden = false;
-      return;
-    }
-    btn.disabled = true;
-    btn.textContent = 'Translating…';
-    try {
-      const r = await onlineTranslate(this.trText, to);
-      remember(this.trText, to, r);
-      out.textContent = r;
-      out.hidden = false;
-    } catch (err) {
-      out.textContent = 'The translation service could not be reached. The passage can still go to Translate above.';
-      out.hidden = false;
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Translate';
     }
   }
 

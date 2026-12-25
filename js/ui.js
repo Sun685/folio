@@ -16,7 +16,7 @@ import { NotesUI } from './ui-notes.js';
 import { ExtraUI } from './ui-extras.js';
 
 // what opens from a button, and that button
-const POPS = { 'add-menu': 'add-btn', 'arrange-pop': 'sort-btn', 'light-pop': 'light-btn', goto: 'rb-pages', 'ink-pop': null, 'rb-menu': 'rb-more' };
+const POPS = { 'add-menu': 'add-btn', 'arrange-pop': 'sort-btn', 'light-pop': 'light-btn', goto: 'rb-pages', 'ink-pop': null, 'rb-menu': 'rb-more', 'tr-pop': null };
 
 export class UI {
   constructor(app) {
