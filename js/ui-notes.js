@@ -52,6 +52,12 @@ export class NotesUI {
       e.stopPropagation();
       if (e.key === 'Escape') this.closeNote();
     });
+    // a record button of its own, beside the pens: one tap and it is recording, onto the page she is at
+    const rec = $('rb-rec');
+    if (rec) {
+      rec.innerHTML = ICON.voice;
+      rec.addEventListener('click', () => this.recordHere());
+    }
     const dots = document.createElement('div');
     dots.id = 'note-dots';
     dots.hidden = true;
@@ -62,6 +68,19 @@ export class NotesUI {
 
 
   // ---------------------------------------------------------------- voice notes
+  /** The record button in the tray: a voice note on the page in front of her, recording at once. */
+  async recordHere() {
+    const r = this.app.reader;
+    if (!r.isOpen || r.phase !== 'reading') {
+      this.toast('Open a book first', 2200);
+      return;
+    }
+    if (this.rec) return this.toggleRecording(); // (already recording: the button stops it)
+    this.openNote({ page: r.pageHere(), u: 0.5, v: 0.5 });
+    await new Promise((ok) => setTimeout(ok, 240)); // (the sheet has to be up before the microphone is asked for)
+    this.toggleRecording();
+  }
+
   /** The microphone, once: asked for the first time she records, and a refusal is said out loud rather than swallowed. */
   async mic() {
     if (this.micStream) return this.micStream;

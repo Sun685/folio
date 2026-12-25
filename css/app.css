@@ -381,6 +381,15 @@ body[data-mode='shelf'] #bar-name {
   width: 50px;
   height: 62px;
 }
+.tray-tools button > svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  opacity: 0.82;
+}
 .tray-tools canvas,
 #tray-mini canvas {
   position: absolute;
