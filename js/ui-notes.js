@@ -24,8 +24,10 @@ export class NotesUI {
           <button type="button" class="btn" id="note-rec">Record</button>
           <span class="quiet" id="note-rec-state"></span>
           <span class="grow"></span>
+          <button type="button" class="btn ghost" id="note-share" hidden>Share</button>
           <button type="button" class="btn ghost" id="note-voice-del" hidden>Remove recording</button>
         </div>
+        <p class="quiet note-voice-name" id="note-voice-name" hidden></p>
         <audio id="note-audio" controls hidden></audio>
         <div class="sheet-foot">
           <button type="button" class="btn ghost" id="note-del" hidden>Delete</button>
@@ -44,6 +46,7 @@ export class NotesUI {
     $('note-del').addEventListener('click', () => this.deleteEditingNote());
     $('note-rec').addEventListener('click', () => this.toggleRecording());
     $('note-voice-del').addEventListener('click', () => this.dropVoice());
+    $('note-share').addEventListener('click', () => this.shareVoice());
     // (keys typed here are the note's: they must not turn pages)
     $('note-text').addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -108,7 +111,8 @@ export class NotesUI {
         this.sayRecording('That recording is too long to keep. Try a shorter one.', 0);
         return;
       }
-      this.voiceDraft = { blob, ms, mime: blob.type, bytes: blob.size };
+      const at = this.editing || {};
+      this.voiceDraft = { blob, ms, mime: blob.type, bytes: blob.size, page: at.page };
       this.showVoice(this.voiceDraft);
       this.sayRecording('', 0);
       $('note-rec').textContent = 'Record again';
@@ -140,16 +144,69 @@ export class NotesUI {
     el.hidden = !text;
   }
 
-  /** The recording in hand, playable, with how long it is. */
+  /** The recording in hand, playable, with how long it is - and the name it carries without her typing one. */
   showVoice(v) {
     const audio = $('note-audio');
     if (!audio) return;
+    this.currentVoice = v || null;
     if (this.voiceUrl) URL.revokeObjectURL(this.voiceUrl);
     this.voiceUrl = v && v.blob ? URL.createObjectURL(v.blob) : null;
     audio.hidden = !this.voiceUrl;
     if (this.voiceUrl) audio.src = this.voiceUrl;
     $('note-voice-del').hidden = !this.voiceUrl;
+    const share = $('note-share');
+    if (share) share.hidden = !this.voiceUrl;
+    const label = $('note-voice-name');
+    if (label) {
+      label.hidden = !this.voiceUrl;
+      label.textContent = this.voiceUrl ? this.voiceTitle(v) : '';
+    }
     if (this.voiceUrl && v.ms) this.sayRecording(`${Math.round(v.ms / 100) / 10}s recorded`, 0);
+  }
+
+  /** What a recording is called without her naming it: the book it was made in, and the page. */
+  voiceTitle(v = this.currentVoice) {
+    const r = this.app.reader;
+    const page = v && v.page != null ? v.page : this.editing ? this.editing.page : r.pageHere();
+    const title = (r.isOpen && r.meta && r.meta.title) || (this.editing && this.editing.bookTitle) || 'Folio';
+    const name = r.isOpen && r.pageName ? r.pageName(page) : String(page);
+    return `${title} — page ${name}`;
+  }
+
+  /** The same name as a file name: no slashes, no colons, nothing a phone will not take. */
+  voiceFileName(v) {
+    const base = this.voiceTitle(v)
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const ext = /mp4|m4a|aac/.test((v && v.mime) || '') ? 'm4a' : /ogg/.test((v && v.mime) || '') ? 'ogg' : 'webm';
+    return `${base}.${ext}`;
+  }
+
+  /** Out of the app: the phone's own sheet (where "Save to Files" lives), or a download where there is no sheet. */
+  async shareVoice() {
+    const v = this.currentVoice;
+    if (!v || !v.blob) return;
+    const name = this.voiceFileName(v);
+    const file = new File([v.blob], name, { type: v.mime || 'audio/webm' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return; // (she closed the sheet: nothing to say)
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    this.toast('Saved as a file: ' + name, 3200);
   }
 
   dropVoice() {

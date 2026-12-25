@@ -2310,6 +2310,10 @@ body[data-mode='reading'] #empty {
   width: 100%;
   margin-top: 10px;
 }
+.note-voice-name {
+  margin: 8px 0 0;
+  word-break: break-word;
+}
 #note-sheet .sheet-in {
   max-height: 86vh;
   overflow: auto;

@@ -946,6 +946,7 @@ class App {
       // a voice note cannot go inside the PDF in any way a reader would play, so it travels beside it: the notes pages
       // name the recording, and the recording goes in the same bundle under that name
       const files = [];
+      const pageCount = new Map();
       let vi = 0;
       const named = notes.map((n) => {
         const pageName = open ? this.reader.pageName(n.page) : String(n.page);
@@ -953,7 +954,11 @@ class App {
         if (!v) return { ...n, pageName };
         vi++;
         const ext = /mp4|m4a|aac/.test(v.mime || '') ? 'm4a' : 'webm';
-        const file = `voice-${n.page}-${vi}.${ext}`;
+        // the name carries the book and the page without her typing one: what she would have had to label by hand
+        const k = (pageCount.get(n.page) || 0) + 1;
+        pageCount.set(n.page, k);
+        const base = `${meta.title || 'Folio'} - page ${pageName}`.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const file = `${base}${k > 1 ? ` (${k})` : ''}.${ext}`;
         files.push({ name: file, blob: v.blob, ms: v.ms, page: n.page, quote: n.quote || '' });
         const said = `[Voice note: ${file}, ${clock(v.ms)}]`;
         return { ...n, pageName, text: n.text ? `${n.text}\n${said}` : said };
