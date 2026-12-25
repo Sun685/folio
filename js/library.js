@@ -266,7 +266,7 @@ function boxToPdf(u, v, page, boxAspect) {
  * notes, [{ page, pageName, quote, text }]. The notes also go in as a file attached to the PDF, for a machine to read.
  */
 export async function exportAnnotated(meta, notes = []) {
-  const { PDFDocument, PDFName, ReadingDirection, rgb, BlendMode } = await import('../vendor/pdf-lib/pdf-lib.esm.min.js');
+  const { PDFDocument, PDFName, PDFString, PDFArray, ReadingDirection, rgb, BlendMode } = await import('../vendor/pdf-lib/pdf-lib.esm.min.js');
   const blob = await store.getFile(meta.id);
   if (!blob) throw new Error('The PDF file is missing.');
   const bytes = await blob.arrayBuffer();
@@ -311,6 +311,55 @@ export async function exportAnnotated(meta, notes = []) {
       count++;
     }
   }
+  // The written notes go in as real PDF annotations as well, so a viewer with a comments panel lists them and can jump
+  // to the page. They paint nothing themselves: the ink and highlights are already printed into the page, and the notes
+  // pages at the end carry the words - an annotation that drew as well would be a second copy of the same thing.
+  let noteAnnots = 0;
+  {
+    const byPage = new Map();
+    for (const n of notes || []) {
+      if (!(n.text || '').trim() && !(n.quote || '').trim()) continue;
+      if (!n.page || n.page < 1 || n.page > pdf.getPageCount()) continue;
+      if (!byPage.has(n.page)) byPage.set(n.page, []);
+      byPage.get(n.page).push(n);
+    }
+    for (const [pageNum, group] of byPage) {
+      const page = pdf.getPage(pageNum - 1);
+      const o = boxToPdf(0, 0, page, boxAspect);
+      const ex = boxToPdf(1, 0, page, boxAspect);
+      const ey = boxToPdf(0, 1, page, boxAspect);
+      const at = (u, v) => ({
+        X: o.X + (ex.X - o.X) * u + (ey.X - o.X) * v,
+        Y: o.Y + (ex.Y - o.Y) * u + (ey.Y - o.Y) * v,
+      });
+      const had = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+      const annots = had ? [...had.asArray()] : [];
+      for (const n of group) {
+        const pick = (a, b) => (Number.isFinite(a) ? a : Number.isFinite(b) ? b : 0.08);
+        const u = Math.min(0.94, Math.max(0.02, pick(n.u, n.x0)));
+        const v = Math.min(0.94, Math.max(0.02, pick(n.v, n.y0)));
+        const p = at(u, v);
+        const side = 18; // the comment icon, in points
+        annots.push(
+          pdf.context.obj({
+            Type: 'Annot',
+            Subtype: 'Text',
+            Rect: [p.X, p.Y - side, p.X + side, p.Y],
+            Contents: PDFString.of(((n.text || '').trim() || (n.quote || '').trim()).slice(0, 4000)),
+            T: PDFString.of(meta.author || 'Folio'),
+            Subj: PDFString.of((n.quote || '').slice(0, 160)),
+            NM: PDFString.of(`folio-note-${pageNum}-${n.id || annots.length}`),
+            Name: 'Comment',
+            C: [0.98, 0.75, 0.18],
+            F: 4, // print it too, so a printed copy shows where a note is
+            P: page.ref,
+          }),
+        );
+        noteAnnots++;
+      }
+      page.node.set(PDFName.of('Annots'), pdf.context.obj(annots));
+    }
+  }
   if (meta.rtl) {
     // (here its last page lies first, as in the hand; elsewhere it's read from page 1)
     const all = pdf.getPages();
@@ -346,5 +395,5 @@ export async function exportAnnotated(meta, notes = []) {
   const base = (meta.fileName || meta.title || 'book').replace(/\.(?:pdf|epub|txt|text|md|markdown)$/i, '');
   const withNotes = notePages ? ' with notes' : '';
   const annotated = count || !meta.text;
-  return { blob: new Blob([out], { type: 'application/pdf' }), name: annotated ? `${base} (annotated${withNotes}).pdf` : `${base}${withNotes ? ' (with notes)' : ''}.pdf`, count, notePages };
+  return { blob: new Blob([out], { type: 'application/pdf' }), name: annotated ? `${base} (annotated${withNotes}).pdf` : `${base}${withNotes ? ' (with notes)' : ''}.pdf`, count, notePages, noteAnnots };
 }

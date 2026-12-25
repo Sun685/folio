@@ -936,8 +936,14 @@ class App {
       const notes = await store.notesFor(meta.id).catch(() => []);
       const open = this.reader.isOpen && this.reader.meta.id === meta.id;
       const named = notes.map((n) => ({ ...n, pageName: open ? this.reader.pageName(n.page) : String(n.page) }));
-      const { blob, name, count, notePages } = await exportAnnotated(meta, named);
-      const said = [count ? `${count} mark${count === 1 ? '' : 's'}` : '', notePages ? `${named.length} note${named.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+      const { blob, name, count, notePages, noteAnnots } = await exportAnnotated(meta, named);
+      const said = [
+        count ? `${count} mark${count === 1 ? '' : 's'}` : '',
+        notePages ? `${named.length} note${named.length === 1 ? '' : 's'}` : '',
+        noteAnnots ? `${noteAnnots} annotation${noteAnnots === 1 ? '' : 's'}` : '',
+      ]
+        .filter(Boolean)
+        .join(' and ');
       if (await this.giveFile(new File([blob], name, { type: 'application/pdf' }), meta.title)) this.ui.toast(said ? `Shared with ${said}` : 'Exported');
     } catch (err) {
       console.error(err);
