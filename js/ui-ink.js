@@ -13,6 +13,7 @@ const css = (rgb, a = 1) => `rgba(${rgb.join(',')},${a})`;
 export class InkUI {
   initInk() {
     this.tools = [...document.querySelectorAll('#tray [data-tool]')];
+    this.buildInkRow();
     for (const b of this.tools) {
       const { tool } = b.dataset;
       b.appendChild(document.createElement('canvas'));
@@ -89,6 +90,32 @@ export class InkUI {
     return hexRgb(inkSettings.markerColor(tool).ui);
   }
 
+  /** The inks, beside the pen: one tap changes what the pen writes with. */
+  buildInkRow() {
+    const row = $('ink-row');
+    if (!row) return;
+    row.innerHTML = PEN_COLORS.map(
+      (c) => `<button type="button" class="swatch" data-ink="${c.id}" aria-label="${c.name}" title="${c.name}" style="--ink:${css(c.rgb)}"></button>`,
+    ).join('');
+    row.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ink]');
+      if (!b) return;
+      inkSettings.set('pen', 'color', b.dataset.ink);
+      this.syncInkRow();
+      this.syncMini();
+      this.toast(`${inkSettings.penColor().name} ink`, 1200);
+    });
+  }
+
+  syncInkRow() {
+    const row = $('ink-row');
+    if (!row) return;
+    const pen = this.body.dataset.tool === 'pen';
+    row.hidden = !pen;
+    const now = inkSettings.penColor().id;
+    for (const b of row.querySelectorAll('[data-ink]')) b.setAttribute('aria-pressed', String(b.dataset.ink === now));
+  }
+
   inkName(tool) {
     if (tool === 'eraser') return NAMES.eraser;
     if (tool === 'pen') return `${NAMES.pen}, ${inkSettings.penColor().name.toLowerCase()}`;
@@ -100,6 +127,7 @@ export class InkUI {
     if (tool) this.body.dataset.tool = tool;
     else delete this.body.dataset.tool;
     for (const b of this.tools) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
+    this.syncInkRow();
     this.syncMini();
   }
 

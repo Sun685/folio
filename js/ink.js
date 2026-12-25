@@ -21,6 +21,7 @@ export const PEN_COLORS = [
   { id: 'red', rgb: [172, 36, 34], name: 'Red' },
   { id: 'blue', rgb: [28, 68, 168], name: 'Blue' },
   { id: 'green', rgb: [26, 104, 70], name: 'Green' },
+  { id: 'mauve', rgb: [128, 92, 122], name: 'Mauve' },
 ];
 // alpha is per colour: under multiply a pale yellow needs more ink than a pink to read the same
 export const MARKER_COLORS = [

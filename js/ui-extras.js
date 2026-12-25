@@ -63,6 +63,7 @@ export class ExtraUI {
       <p class="tr-hint" id="tr-state" hidden></p>
       <div class="tr-fallback" id="tr-fallback">
         <p class="tr-hint" id="tr-fallback-hint"></p>
+        <button type="button" class="btn" id="tr-copy-src">Copy the sentence</button>
         <button type="button" class="btn" id="tr-send">Send to Translate</button>
       </div>`;
     document.body.appendChild(el);
@@ -77,6 +78,7 @@ export class ExtraUI {
     $('tr-copy-out').addEventListener('click', () => this.copy($('tr-out').textContent));
     $('tr-go').addEventListener('click', () => this.translateHere());
     $('tr-send').addEventListener('click', () => this.sendToTranslate());
+    $('tr-copy-src').addEventListener('click', () => this.copySentence());
     // A connection can come or go while it is open: keep what it says true.
     const watch = () => this.trSheet && !this.trSheet.hidden && this.syncTranslate();
     window.addEventListener('online', watch);
@@ -155,17 +157,29 @@ export class ExtraUI {
     // With a connection and no share sheet the in-app route is all there is, so the block would be noise;
     // offline it is the only way out and always shows, whether or not this device can hand the words off.
     fb.hidden = !(off || can);
-    fb.classList.toggle('urgent', off);
     if (can) {
       hint.innerHTML = off
-        ? 'No connection, so this cannot work now. Send the passage to the iPhone’s <b>Translate</b> app instead: it translates on the device and works offline once the language packs are downloaded. iOS opens Translate outside this page — one tap out, one tap back.'
-        : 'No connection, or it did not come through? Send it to the iPhone’s <b>Translate</b> app: it works offline once the language packs are downloaded. iOS opens Translate outside this page — one tap out, one tap back.';
+        ? 'This is the offline route, not a failure: the share sheet carries the sentence to Translate, which works on the device with no connection.'
+        : 'No connection, or it did not come through? Send it to Translate: it works offline once the language is downloaded. iOS opens Translate outside this page — one tap out, one tap back.';
       send.hidden = false;
+      send.classList.toggle('primary', off); // (offline it is the way through, not the fallback)
     } else {
       hint.innerHTML = off
-        ? 'No connection, so this cannot work now, and this device has no share sheet to hand the passage to. <b>Copy it</b> and paste it into Translate.'
-        : 'This device has no share sheet to hand the passage to. <b>Copy it</b> and paste it into Translate.';
+        ? 'No connection, so this cannot work now, and this device has no share sheet to hand the sentence to. <b>Copy the sentence</b> and paste it into Translate on your phone.'
+        : 'This device has no share sheet to hand the sentence to. <b>Copy the sentence</b> and paste it into Translate.';
       send.hidden = true;
+    }
+  }
+
+  /** Put the sentence on the clipboard; quiet when it is the automatic attempt on opening with no connection. */
+  async copySentence(quiet = false) {
+    try {
+      await navigator.clipboard.writeText(this.trText);
+      if (!quiet) this.toast('Copied — paste it into Translate', 2600);
+      return true;
+    } catch {
+      if (!quiet) this.toast('Could not copy', 2400);
+      return false;
     }
   }
 
@@ -183,8 +197,13 @@ export class ExtraUI {
     const foot = $('tr-out-foot');
     const btn = $('tr-go');
     if (!navigator.onLine) {
-      this.sayTranslate('There is no connection, so the passage cannot be translated here now.');
+      // No connection: the way out is the share sheet, which carries the sentence to the iPhone's own Translate (or a
+      // Shortcut using it), and that works on the device with no connection. The clipboard is the second way out.
+      this.sayTranslate(
+        'No connection, so it cannot be translated here. Send the sentence to Translate instead — it runs on the device and works offline once its language is downloaded. iOS opens it outside this page: one tap out, one tap back.',
+      );
       this.syncTranslate();
+      this.placeTranslate();
       return;
     }
     const kept = remembered(this.trText, to);
