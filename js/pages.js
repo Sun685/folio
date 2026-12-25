@@ -142,20 +142,25 @@ export class Pages {
   showPage(n, canvas, height) {
     let rec = this.pages.get(n);
     if (!rec) this.pages.set(n, (rec = { tex: null, h: 0, pending: 0 }));
+    // (a canvas whose pixels were freed after it went to the GPU is no page image: ask for the page again)
+    if (!canvas || (canvas.width <= 1 && canvas.height <= 1)) {
+      if (rec.pending === height) rec.pending = 0;
+      this.requestPage(n, 1, height);
+      return;
+    }
     this.samplePage(canvas, n);
     this.keepThumb(n, canvas);
     if (rec.pending === height) rec.pending = 0;
     if (rec.tex && rec.h >= height) {
-      canvas.width = canvas.height = 1; // (zoomed in meanwhile: the finer one was done first, and stays)
+      // (zoomed in meanwhile: the finer one was done first, and stays) — let its canvas go, unless it is the one
+      // the page already draws from: that one keeps its pixels
+      if (canvas !== rec.tex.image) canvas.width = canvas.height = 1;
       return;
     }
     const tex = canvasTexture(canvas, { aniso: this.app.maxAniso });
-    tex.onUpdate = () => {
-      // the pixels live on the GPU now — free the canvas memory (matters on iPad)
-      canvas.width = 1;
-      canvas.height = 1;
-      tex.onUpdate = null;
-    };
+    // the page keeps its canvas: it is what the texture draws from, and the page is read from it again whenever it
+    // is laid out anew (a turn of the screen, a sharper image). Freeing it here left the texture a 1×1 source, and
+    // the page came back as one stretched pixel.
     if (rec.tex) rec.tex.dispose();
     rec.tex = tex;
     rec.h = height;
