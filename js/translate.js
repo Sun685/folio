@@ -29,12 +29,62 @@ export async function handOff(text) {
   }
 }
 
+// ------------------------------------------------------------------ her own key, if she puts one in
+// Kept in this browser and nowhere else: not in a book, not in a backup, not in the app's own files. A key of her own
+// means the translation is hers to pay for and hers to revoke, and it is the better translation when it is there.
+const KEY_NAME = 'folio.geminiKey';
+
+export function geminiKey() {
+  try {
+    return localStorage.getItem(KEY_NAME) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setGeminiKey(key) {
+  const v = String(key || '').trim();
+  try {
+    if (v) localStorage.setItem(KEY_NAME, v);
+    else localStorage.removeItem(KEY_NAME);
+  } catch {}
+  return geminiKey();
+}
+
+// (the model names Google has used for the free tier; the first that answers is the one that works today)
+const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+
+/** A translation through her key. → the words, or null when there is no key or Google says no. */
+async function geminiTranslate(text, to) {
+  const key = geminiKey();
+  if (!key) return null;
+  const lang = LANGS.find((l) => l.k === to);
+  const ask = `Translate into ${lang ? lang.name : to}. Reply with the translation alone: no notes, no quotation marks.\n\n${text}`;
+  for (const model of MODELS) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: ask }] }], generationConfig: { temperature: 0 } }),
+      });
+      if (!res.ok) continue;
+      const body = await res.json();
+      const parts = (body.candidates && body.candidates[0] && body.candidates[0].content && body.candidates[0].content.parts) || [];
+      const out = parts.map((p) => p.text || '').join('').trim();
+      if (out) return out;
+    } catch {}
+  }
+  return null;
+}
+
 /**
  * A translation from a public service, for a device with a connection and no Translate. No key, no account: the passage
  * goes to Google's public translation endpoint (the one the web widget uses), and to MyMemory if that is out of reach.
  */
 export async function onlineTranslate(text, to = 'ar') {
   const q = text.slice(0, 4800);
+  const mine = await geminiTranslate(q, to);
+  if (mine) return mine;
   try {
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(to)}&dt=t&q=${encodeURIComponent(q)}`;
     const res = await fetch(url, { mode: 'cors' });

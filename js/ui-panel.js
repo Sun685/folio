@@ -8,6 +8,7 @@ import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
 import { SPINES } from './stamping.js';
 import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.js';
+import { geminiKey, setGeminiKey } from './translate.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
 import { $, choose, esc, field, fill, slider, typing } from './ui-common.js';
@@ -247,6 +248,12 @@ export class PanelUI {
          <section><div class="line"><span>Wears as you read</span><button type="button" class="switch" id="st-wear" role="switch" aria-checked="${app.livingWear}" aria-label="Books wear as you read them"></button></div>
          <div class="line"><span>Strong shine-through</span><button type="button" class="switch" id="st-through" role="switch" aria-checked="${app.strongThrough}" aria-label="The other side’s print shows through more strongly"></button></div></section>
          <section><h3>New books</h3><div class="kinds" id="st-bind" role="radiogroup" aria-label="Binding for new books">${this.kinds(defaultBinding(), '#6b2238')}</div></section>
+         <section><h3>Translate</h3>
+           <div class="card"><input type="password" id="st-key" placeholder="Google AI Studio key" aria-label="Google AI Studio key" autocomplete="off" spellcheck="false"></div>
+           <div class="line" style="margin-top:6px"><span class="quiet" id="st-key-state">No key: translations use the free service.</span>
+             <span style="display:flex;gap:6px"><button type="button" class="btn" id="st-key-save">Save</button><button type="button" class="btn ghost" id="st-key-clear" hidden>Remove</button></span></div>
+           <p class="quiet">The key is kept on this device only - not in your books, not in a backup. With a key, translations come from Gemini; without one they use the free service. Replace it by pasting a new one and saving.</p>
+         </section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
        </div>
        <div data-pane="help">${HOW}</div>`,
@@ -262,6 +269,29 @@ export class PanelUI {
     through.addEventListener('click', () => {
       app.setStrongThrough(!app.strongThrough);
       through.setAttribute('aria-checked', String(app.strongThrough));
+    });
+    const keyField = body.querySelector('#st-key');
+    const keyState = body.querySelector('#st-key-state');
+    const keyClear = body.querySelector('#st-key-clear');
+    const showKey = () => {
+      const k = geminiKey();
+      keyState.textContent = k ? `A key ending ${k.slice(-4)} is in use.` : 'No key: translations use the free service.';
+      keyClear.hidden = !k;
+      keyField.value = '';
+      keyField.placeholder = k ? 'Paste a new key to replace it' : 'Google AI Studio key';
+    };
+    showKey();
+    body.querySelector('#st-key-save').addEventListener('click', () => {
+      const v = keyField.value.trim();
+      if (!v) return app.ui.toast('Paste the key first', 2400);
+      setGeminiKey(v);
+      showKey();
+      app.ui.toast('Key saved on this device', 2600);
+    });
+    keyClear.addEventListener('click', () => {
+      setGeminiKey('');
+      showKey();
+      app.ui.toast('Key removed', 2400);
     });
     body.querySelector('#st-save').addEventListener('click', () => app.backUp());
     body.querySelector('#st-back').addEventListener('click', () => $('backup-input').click());
