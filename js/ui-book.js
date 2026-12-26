@@ -593,23 +593,19 @@ export class BookUI {
           x.snap = rect;
           x.text = words;
           const c = document.createElement('canvas');
-          slot.innerHTML = '<span class="ink-say">A passage marked by hand</span>';
+          slot.innerHTML = '';
           slot.prepend(c);
-          scrap(c, { ...x, ...rect }, ink.aspect);
-          const q = document.createElement('blockquote');
-          q.innerHTML = `<mark>${esc(words)}</mark>`;
-          slot.appendChild(q);
+          scrapPage(c, { ...x, snap: rect }, r, ink.aspect);
           tools.hidden = false;
         };
         if (kept) {
+          // the words are kept on the mark (for search, copy and export) but what she sees is the passage itself: the
+          // page cropped to the mark, her ink on it, words and all - one picture, nothing written out beneath it
           x.text = kept;
           const c = document.createElement('canvas');
-          slot.innerHTML = '<span class="ink-say">A passage marked by hand</span>';
+          slot.innerHTML = '';
           slot.prepend(c);
-          scrap(c, x.snap ? { ...x, ...x.snap } : x, ink.aspect);
-          const q = document.createElement('blockquote');
-          q.innerHTML = `<mark>${esc(kept)}</mark>`;
-          slot.appendChild(q);
+          scrapPage(c, x, r, ink.aspect);
           tools.hidden = false;
         } else if (r.text) {
           const t = r.text.words(x.page, snap);
@@ -967,6 +963,60 @@ async function cutOut(note, reader, width) {
   out.height = sh;
   out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
   return out;
+}
+
+/**
+ * The marked passage as it appears on the page: the page itself, cropped to the mark, with her ink on it. This is what
+ * a mark should look like in the panel - one picture of the passage, words and mark together - rather than a bare
+ * stroke with the words written out underneath it as a separate paragraph.
+ */
+async function scrapPage(cv, note, reader, aspect) {
+  const box = note.snap || note;
+  const pad = 0.012;
+  const x0 = Math.max(0, box.x0 - pad);
+  const y0 = Math.max(0, box.y0 - pad * aspect);
+  const w = Math.max(0.01, Math.min(1, box.x1 + pad) - x0);
+  const h = Math.max(0.01, Math.min(1, box.y1 + pad * aspect) - y0);
+  // (as wide as the row, and no taller than it - the same sizing the drawing thumbnails use)
+  const page = Math.min(560, 284 / w, (110 * aspect) / h);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = page * dpr;
+  cv.width = Math.max(1, Math.round(w * W));
+  cv.height = Math.max(1, Math.round((h * W) / aspect));
+  cv.style.width = `${cv.width / dpr}px`;
+  cv.style.height = `${cv.height / dpr}px`;
+  const c = cv.getContext('2d');
+  // her ink first, so the mark is never an empty box while the page is being drawn: the page then goes under it
+  const ink = () => {
+    c.save();
+    c.globalCompositeOperation = 'multiply';
+    c.translate(-x0 * W, (-y0 * W) / aspect);
+    for (const st of note.strokes) drawStroke(c, st, W, W / aspect);
+    c.restore();
+  };
+  const paper = () => {
+    c.save();
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#eeedea';
+    c.fillRect(0, 0, cv.width, cv.height);
+    c.restore();
+  };
+  paper();
+  ink();
+  // The page as it is already drawn on the screen: the canvas behind its texture, which is in hand for any page the
+  // book has shown. (Asking for a fresh render here does not come back while the panel covers the book, so the mark
+  // would sit there as an empty box.)
+  const rec = reader.pages && reader.pages.get(note.page);
+  const src = rec && rec.tex && rec.tex.image;
+  if (src && src.width) {
+    c.save();
+    c.globalCompositeOperation = 'source-over';
+    c.drawImage(src, x0 * src.width, y0 * src.height, w * src.width, h * src.height, 0, 0, cv.width, cv.height);
+    c.restore();
+    ink(); // (the words now, with her mark over them)
+  } else if (reader.requestPage) {
+    reader.requestPage(note.page, 3); // (so the next look at this panel has the page)
+  }
 }
 
 /** A look at what was written: cut out of the page, on its own. */
