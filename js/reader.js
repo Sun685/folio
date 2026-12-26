@@ -1079,6 +1079,25 @@ export class Reader {
 
   resize() {
     if (!this.active) return;
+    // The screen has turned to its side. A page zoomed to fill a portrait screen is twice too large for a landscape
+    // one, and carrying it across is what used to leave the spread running off the edge until the phone was turned
+    // again: measured here, 114-127% of the viewport width. So a screen that is wider than it is tall measures afresh
+    // and settles straight at the fit. A screen taller than it is wide keeps the code below, exactly as it is.
+    const now = [this.app.width, this.app.height];
+    if (now[0] > now[1] && this.phase === 'reading') {
+      this.measureView();
+      this.home();
+      // (settled at once - no half-frame with the spread off the edge, and nothing left travelling: the spring's own
+      //  velocity would otherwise carry it on past the fit it was just given)
+      this.zoom = this.zoomTarget;
+      this.pan.copy(this.panTarget);
+      if (this.zoomV) this.zoomV.v = this.panVX.v = this.panVY.v = 0;
+      this.updateBar();
+      this.computeTexHeight();
+      this.app.shelf.openGapWidth = this.computeGapWidth();
+      this.app.invalidate();
+      return;
+    }
     const near = this.zoomed;
     if (near || !this.makeRoom()) this.measureView();
     if (this.phase === 'reading') {
