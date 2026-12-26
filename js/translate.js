@@ -99,7 +99,8 @@ export async function onlineTranslate(text, to = 'ar') {
     if (!res.ok) throw first;
     const body = await res.json();
     const out = body && body.responseData && body.responseData.translatedText;
-    if (!out) throw first;
+    // (the service answers 200 with its complaint in the text: that is no translation, and it must not be kept)
+    if (!out || /INVALID SOURCE LANGUAGE|INVALID LANGUAGE PAIR|MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) throw first;
     return out;
   }
 }
@@ -109,9 +110,10 @@ export async function onlineTranslate(text, to = 'ar') {
  * hammer when the service says no. Nothing is retried forever, and a page that fails is left for later.
  * → [{ q, r }] for the paragraphs that came back
  */
-export async function translateParagraphs(paragraphs, to, { onEach = null, gap = 420 } = {}) {
+export async function translateParagraphs(paragraphs, to, { onEach = null, gap = 420, stop = null } = {}) {
   const out = [];
   for (const q of paragraphs) {
+    if (stop && stop()) break; // (she has turned the page: what is done is kept, the rest waits for next time)
     if (!q || !q.trim()) continue;
     let r = remembered(q, to);
     if (!r) {
@@ -148,6 +150,35 @@ export function cachedFor(pairs, text) {
     else if (want.includes(q) && (!best || q.length > norm(best.q).length)) best = p;
   }
   return best;
+}
+
+/**
+ * The cached page, for words picked out of it: the block that holds them, or - when the selection runs across two
+ * blocks - the blocks it touches, in order. A sentence is not obliged to end where a block does.
+ */
+export function cachedSpan(pairs, text) {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const want = norm(text);
+  if (!want || !Array.isArray(pairs) || !pairs.length) return null;
+  const blocks = pairs.map((p) => norm(p && p.q));
+  const hay = blocks.join(' ');
+  const at = hay.indexOf(want);
+  if (at >= 0) {
+    // it lies in the page as one run of words: every block it touches, in order, so nothing of it is left untranslated
+    const end = at + want.length;
+    const out = [];
+    let pos = 0;
+    for (let i = 0; i < pairs.length; i++) {
+      const from = pos;
+      const upto = pos + blocks[i].length;
+      pos = upto + 1;
+      if (upto <= at || from >= end) continue;
+      if (pairs[i] && pairs[i].r) out.push(pairs[i].r);
+    }
+    if (out.length) return { q: text, r: out.join(' ') };
+  }
+  // not a run of the page as it was kept (a word picked out of the middle): the nearest block that holds it
+  return cachedFor(pairs, text);
 }
 
 // ------------------------------------------------------------------ translations already made (they work offline)

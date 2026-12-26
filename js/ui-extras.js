@@ -4,7 +4,7 @@
 import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
-import { LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor } from './translate.js';
+import { LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor, cachedSpan } from './translate.js';
 import { lookUp, loadDictionary, pickedWord, dictionaryLoaded, lookedUp, keepLookUp } from './dictionary.js';
 import { packLookUp, packInstalled } from './pack.js';
 
@@ -49,6 +49,7 @@ export class ExtraUI {
     on('menu-note', () => this.noteOnPage());
     on('menu-notes', () => this.openBook('notes'));
     on('menu-translate', () => this.openTranslate());
+    on('menu-translate-book', () => this.translateBook());
     on('menu-shot', () => this.openShot());
     on('menu-share', () => this.app.reader.isOpen && this.app.exportBook(this.app.reader.meta));
     this.buildTranslateSheet();
@@ -58,6 +59,7 @@ export class ExtraUI {
   syncExtrasMenu() {
     const r = this.app.reader;
     $('menu-translate').disabled = !r.isOpen;
+    $('menu-translate-book').disabled = !r.isOpen;
     $('menu-shot').disabled = !r.isOpen;
     $('menu-share').disabled = !r.isOpen;
     $('menu-note').disabled = !r.isOpen;
@@ -130,10 +132,17 @@ export class ExtraUI {
   async prefetchPage() {
     const r = this.app.reader;
     if (!r.isOpen || !navigator.onLine || document.hidden || !r.meta) return;
+    if (this.bulkBusy) return; // (the whole book is going through: it covers this page too)
     const page = r.pageHere();
     if (!page) return;
     const to = this.translateTarget();
     const key = `${r.meta.id}|${page}|${to}`;
+    // One page at a time. Turning pages used to start a second and a third run while the first was still asking,
+    // and the service, asked three times over, stopped answering any of them.
+    if (this.prefetchBusy) {
+      if (this.prefetchBusy !== key) this.prefetchStop = this.prefetchBusy;
+      return;
+    }
     if (key === this.prefetchKey) return;
     const failed = (this.prefetchFailed && this.prefetchFailed[key]) || 0;
     if (failed && Date.now() - failed < 10 * 60 * 1000) return; // (a page that did not answer is left alone for a while)
@@ -148,19 +157,85 @@ export class ExtraUI {
     // when she picks one sentence out of it. Blocks of a few lines, so what comes back belongs to what she points at.
     const paragraphs = blocks(text, 420).slice(0, 24);
     if (!paragraphs.length) return;
-    this.prefetchKey = key; // (from here it is this page's turn: it is not tried again until it is done or has failed)
     this.prefetchBusy = key;
     let pairs = [];
+    let cut = false;
     try {
-      pairs = await translateParagraphs(paragraphs, to);
+      pairs = await translateParagraphs(paragraphs, to, {
+        stop: () => {
+          cut = this.prefetchStop === key;
+          return cut;
+        },
+      });
     } finally {
       if (this.prefetchBusy === key) this.prefetchBusy = null;
+      if (this.prefetchStop === key) this.prefetchStop = null;
     }
     if (pairs.length) {
       await store.putPageTranslation({ key, bookId: r.meta.id, page, to, at: Date.now(), pairs }).catch(() => {});
-    } else {
+      if (!cut) this.prefetchKey = key; // (stopped halfway: what came back is kept, and the page is gone over again)
+    } else if (!cut) {
       this.prefetchFailed = { ...(this.prefetchFailed || {}), [key]: Date.now() };
     }
+  }
+
+  /**
+   * The whole book, once, on a connection: every page translated and kept, so it reads translated with no connection
+   * afterwards. Progress is said as it goes, and the menu item again stops it where it is.
+   */
+  async translateBook() {
+    const r = this.app.reader;
+    if (!r.isOpen || !r.meta) return;
+    if (this.bulkBusy) {
+      this.bulkBusy = false;
+      this.toast('Stopped. What is translated is kept.', 2600);
+      return;
+    }
+    if (!navigator.onLine) {
+      this.toast('No connection now. Connect once and the whole book can be translated and kept.', 4600);
+      return;
+    }
+    const total = Math.max(r.meta.pages || 0, (r.doc && r.doc.numPages) || 0);
+    if (!total) {
+      this.toast('This book does not say how many pages it has.', 3200);
+      return;
+    }
+    const to = this.translateTarget();
+    const started = Date.now();
+    let kept = 0;
+    let read = 0;
+    this.bulkBusy = true;
+    this.toast(`Translating the book… 0 of ${total} pages`, 600000);
+    for (let page = 1; page <= total && this.bulkBusy; page++) {
+      const key = `${r.meta.id}|${page}|${to}`;
+      const had = await store.getPageTranslation(r.meta.id, page, to).catch(() => null);
+      if (!had) {
+        const text = await pageWords(r, page).catch(() => null);
+        if (text) {
+          const paragraphs = blocks(text, 420).slice(0, 24);
+          if (paragraphs.length) {
+            const pairs = await translateParagraphs(paragraphs, to, { gap: 140 });
+            if (pairs.length) {
+              await store.putPageTranslation({ key, bookId: r.meta.id, page, to, at: Date.now(), pairs }).catch(() => {});
+              kept++;
+            }
+          }
+        }
+      }
+      read++;
+      if (read % 2 === 0 || page === total) this.toast(`Translating the book… ${page} of ${total} pages`, 600000);
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    const stopped = !this.bulkBusy;
+    this.bulkBusy = false;
+    this.prefetchKey = null; // (so the page in front of her is looked at again)
+    const mins = Math.max(1, Math.round((Date.now() - started) / 60000));
+    this.toast(
+      stopped
+        ? `Stopped after ${read} pages. ${kept} new pages kept; tap again to carry on.`
+        : `The whole book is translated: ${kept} new pages kept, ${read} read, about ${mins} min. It reads offline now.`,
+      6000,
+    );
   }
 
   /** What this page was translated as, when she read it with a connection. */
@@ -171,7 +246,7 @@ export class ExtraUI {
     const to = this.translateTarget();
     const rec = await store.getPageTranslation(r.meta.id, page, to).catch(() => null);
     if (!rec || !rec.pairs || !rec.pairs.length) return null;
-    const hit = cachedFor(rec.pairs, text);
+    const hit = cachedSpan(rec.pairs, text) || cachedFor(rec.pairs, text);
     return hit ? { ...hit, page, to } : null;
   }
 
@@ -293,12 +368,25 @@ export class ExtraUI {
     }
   }
 
-  openTranslate(text = null) {
+  async openTranslate(text = null) {
     const r = this.app.reader;
     const passage = (text || (r.picked ? r.pickedText() : '') || '').trim();
     if (!passage) {
       this.toast('Hold a word to pick a passage first', 2600);
       return;
+    }
+    // Offline, with nothing saved for this page: say it on the page, in plain words, rather than open a sheet that
+    // cannot translate anything - and point at the one thing that makes it work next time.
+    if (!navigator.onLine) {
+      const to = this.translateTarget();
+      const saved = await this.savedFor(passage).catch(() => null);
+      if (!saved && !rememberedNear(passage, to)) {
+        this.toast(
+          'This page has not been translated yet, and there is no connection. Connect once and use More → Translate the whole book: after that every page reads translated offline.',
+          7000,
+        );
+        return;
+      }
     }
     const box = r.picked ? r.pickedBox() : null; // (where she picked, before the picking goes)
     if (r.picked) r.dropPicked();
