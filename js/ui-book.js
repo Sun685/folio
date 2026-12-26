@@ -526,16 +526,34 @@ export class BookUI {
     const all = this.markRows || [];
     const want = [...(this.sel || [])].filter((i) => all[i]).sort((a, b) => a - b);
     if (!want.length) return;
-    const title = (r.meta && r.meta.title) || 'Folio';
+    const meta = r.meta || {};
+    const title = meta.title || 'Folio';
+    const slug = String(title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'book';
+    const pages = meta.pages || (r.doc && r.doc.numPages) || '';
+    const day = new Date().toISOString().slice(0, 10);
     const files = [];
     const mineOf = await this.notesForMarks(all).catch(() => new Map());
-    const md = [`# ${title}`, '', `${want.length} ${want.length === 1 ? 'mark' : 'marks'}, in page order.`, ''];
+    // (shaped for a vault: frontmatter, one file per book, pictures in attachments/, a tag for each page)
+    const md = [
+      '---',
+      `title: ${JSON.stringify(title)}`,
+      ...(meta.author ? [`author: ${JSON.stringify(meta.author)}`] : []),
+      ...(pages ? [`pages: ${pages}`] : []),
+      `exported: ${day}`,
+      `tags: [folio, ${slug}]`,
+      '---',
+      '',
+      `# ${title}`,
+      '',
+      `${want.length} ${want.length === 1 ? 'mark' : 'marks'}, in page order.`,
+      '',
+    ];
     let n = 0;
     for (const i of want) {
       const x = all[i];
       n++;
       const where = r.pageName(x.page);
-      md.push(`## Page ${where}`, '');
+      md.push(`## Page ${where}`, '', `#page-${String(where).replace(/\s+/g, '-')}`, '');
       let cv = null;
       try {
         cv = await cutOut(x, r, 1200);
@@ -544,8 +562,8 @@ export class BookUI {
         const blob = await new Promise((ok) => cv.toBlob((b) => ok(b), 'image/png'));
         if (blob) {
           const name = `${String(n).padStart(2, '0')}-page-${String(where).replace(/[^\w\u0600-\u06ff-]/g, '')}.png`;
-          files.push({ name: `images/${name}`, blob });
-          md.push(`![Page ${where}](images/${name})`, '');
+          files.push({ name: `attachments/${name}`, blob });
+          md.push(`![Page ${where}](attachments/${name})`, '');
         }
       }
       if (x.text) md.push(`> ${x.text}`, '');
