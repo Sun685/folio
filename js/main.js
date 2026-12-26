@@ -1,5 +1,6 @@
 // Folio — app bootstrap: renderer, scene, lights, camera framing, input routing, library state.
 
+import { kindOf as voiceKindOf } from './voice.js';
 import * as THREE from 'three';
 import { Shelf, SHELF_Z } from './shelf.js';
 import { Reader } from './reader.js';
@@ -953,7 +954,7 @@ class App {
         const v = n.voiceId ? byId.get(n.voiceId) : null;
         if (!v) return { ...n, pageName };
         vi++;
-        const ext = /mp4|m4a|aac/.test(v.mime || '') ? 'm4a' : 'webm';
+        const ext = voiceKindOf(v.mime).ext;
         // the name carries the book and the page without her typing one: what she would have had to label by hand
         const k = (pageCount.get(n.page) || 0) + 1;
         pageCount.set(n.page, k);

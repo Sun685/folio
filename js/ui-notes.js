@@ -4,6 +4,7 @@ import { ICON, nameIt } from './icons.js';
 import * as store from './store.js';
 import { clamp } from './anim.js';
 import { $, esc } from './ui-common.js';
+import * as voice from './voice.js';
 
 const newId = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const MAX_MS = 3 * 60 * 1000; // a voice note is a thought, not a recording session
@@ -106,9 +107,7 @@ export class NotesUI {
     if (!stream) return;
     let rec;
     try {
-      const kind = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(
-        (t) => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t),
-      );
+      const kind = voice.pickRecType();
       rec = new MediaRecorder(stream, kind ? { mimeType: kind } : undefined);
     } catch (err) {
       this.toast('This browser cannot record a voice note.', 4000);
@@ -119,7 +118,7 @@ export class NotesUI {
       if (e.data && e.data.size) chunks.push(e.data);
     };
     rec.onstop = () => {
-      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      const blob = new Blob(chunks, { type: rec.mimeType || kind || 'audio/mp4' });
       const ms = Date.now() - this.recStartedAt;
       this.rec = null;
       if (!blob.size) {
@@ -130,11 +129,7 @@ export class NotesUI {
         this.sayRecording('That recording is too long to keep. Try a shorter one.', 0);
         return;
       }
-      const at = this.editing || {};
-      this.voiceDraft = { blob, ms, mime: blob.type, bytes: blob.size, page: at.page };
-      this.showVoice(this.voiceDraft);
-      this.sayRecording('', 0);
-      $('note-rec').textContent = 'Record again';
+      this.keepVoice(blob, ms);
     };
     this.rec = rec;
     this.recStartedAt = Date.now();
@@ -146,6 +141,25 @@ export class NotesUI {
       if (ms > MAX_MS) this.stopRecording();
     }, 250);
     this.sayRecording('Recording… 0s', 0);
+  }
+
+  /**
+   * The recording kept, in a shape any phone will open: an .m4a where the browser records AAC, a plain .wav where it
+   * only records WebM. The bytes say which, not the browser: a file named .webm that holds AAC is what arrives as a
+   * video, or as nothing at all.
+   */
+  async keepVoice(blob, ms) {
+    const at = this.editing || {};
+    const said = $('note-rec-state');
+    if (said) {
+      said.hidden = false;
+      said.textContent = 'Getting the recording ready…';
+    }
+    const out = await voice.portable(blob);
+    this.voiceDraft = { blob: out.blob, ms, mime: out.type, bytes: out.blob.size, page: at.page };
+    this.showVoice(this.voiceDraft);
+    this.sayRecording('', 0);
+    $('note-rec').textContent = 'Record again';
   }
 
   stopRecording() {
@@ -193,22 +207,24 @@ export class NotesUI {
   }
 
   /** The same name as a file name: no slashes, no colons, nothing a phone will not take. */
-  voiceFileName(v) {
+  voiceFileName(v, kind = null) {
     const base = this.voiceTitle(v)
       .replace(/[\\/:*?"<>|]/g, '-')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80);
-    const ext = /mp4|m4a|aac/.test((v && v.mime) || '') ? 'm4a' : /ogg/.test((v && v.mime) || '') ? 'ogg' : 'webm';
-    return `${base}.${ext}`;
+    return `${base}.${(kind || voice.kindOf(v && v.mime)).ext}`;
   }
 
   /** Out of the app: the phone's own sheet (where "Save to Files" lives), or a download where there is no sheet. */
   async shareVoice() {
     const v = this.currentVoice;
     if (!v || !v.blob) return;
-    const name = this.voiceFileName(v);
-    const file = new File([v.blob], name, { type: v.mime || 'audio/webm' });
+    // (a recording kept before this went by whatever the browser claimed: its bytes decide now, so an AAC one that
+    //  was called .webm goes out as the .m4a it really is)
+    const out = await voice.portable(v.blob);
+    const name = this.voiceFileName(v, out);
+    const file = new File([out.blob], name, { type: out.type });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: name });

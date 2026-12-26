@@ -80,6 +80,7 @@ export class InkUI {
       b.title = `${name}: hold for its settings`;
       drawTool(b.firstChild, kind, this.inkRgb(tool));
     }
+    this.syncInkRow();
     this.syncMini();
   }
 
@@ -90,29 +91,51 @@ export class InkUI {
     return hexRgb(inkSettings.markerColor(tool).ui);
   }
 
-  /** The inks, beside the pen: one tap changes what the pen writes with. */
+  /** The colours in reach beside the tool in hand: the pen's inks, or the highlighter's washes. */
   buildInkRow() {
     const row = $('ink-row');
     if (!row) return;
-    row.innerHTML = PEN_COLORS.map(
-      (c) => `<button type="button" class="swatch" data-ink="${c.id}" aria-label="${c.name}" title="${c.name}" style="--ink:${css(c.rgb)}"></button>`,
-    ).join('');
     row.addEventListener('click', (e) => {
       const b = e.target.closest('[data-ink]');
       if (!b) return;
-      inkSettings.set('pen', 'color', b.dataset.ink);
+      const tool = this.body.dataset.tool;
+      const kind = TOOL_KIND[tool];
+      if (kind === 'pen') {
+        inkSettings.set('pen', 'color', b.dataset.ink);
+        this.toast(`${inkSettings.penColor().name} ink`, 1200);
+      } else if (kind === 'marker') {
+        inkSettings.set(tool, 'color', b.dataset.ink);
+        this.toast(`${inkSettings.markerColor(tool).name} highlighter`, 1200);
+      } else return;
       this.syncInkRow();
       this.syncMini();
-      this.toast(`${inkSettings.penColor().name} ink`, 1200);
+      this.pokeChrome();
     });
   }
 
+  /** Filled for the tool in hand: one tap changes what it writes with, or lies under the print. */
   syncInkRow() {
     const row = $('ink-row');
     if (!row) return;
-    const pen = this.body.dataset.tool === 'pen';
-    row.hidden = !pen;
-    const now = inkSettings.penColor().id;
+    const tool = this.body.dataset.tool;
+    const kind = TOOL_KIND[tool];
+    const colours = kind === 'pen' ? PEN_COLORS : kind === 'marker' ? MARKER_COLORS : null;
+    if (!colours) {
+      row.hidden = true;
+      return;
+    }
+    if (row.dataset.kind !== kind) {
+      row.dataset.kind = kind;
+      row.innerHTML = colours
+        .map(
+          (c) =>
+            `<button type="button" class="swatch" data-ink="${c.id}" aria-label="${c.name}" title="${c.name}" style="--ink:${kind === 'marker' ? c.ui : css(c.rgb)}"></button>`,
+        )
+        .join('');
+    }
+    row.setAttribute('aria-label', kind === 'pen' ? 'Ink colour' : 'Highlighter colour');
+    row.hidden = false;
+    const now = kind === 'pen' ? inkSettings.penColor().id : inkSettings.markerColor(tool).id;
     for (const b of row.querySelectorAll('[data-ink]')) b.setAttribute('aria-pressed', String(b.dataset.ink === now));
   }
 
