@@ -2322,6 +2322,15 @@ body[data-mode='reading'] #empty {
   max-width: 100%;
   border-radius: 8px;
 }
+.mr blockquote {
+  margin: 6px 0 0;
+  padding: 0 0 0 8px;
+  border-left: 2px solid color-mix(in srgb, var(--fg) 35%, transparent);
+  font-size: 0.95em;
+}
+.mr blockquote mark {
+  background: color-mix(in srgb, var(--c, #fff08a) 45%, transparent);
+}
 .mr .ink-say {
   display: block;
   font-size: 13px;

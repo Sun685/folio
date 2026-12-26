@@ -409,8 +409,48 @@ export class BookUI {
         slot.prepend(c);
         scrap(c, x, ink.aspect);
       };
-      if (!x.color) say(null); // (ink is ink: no words to look for)
-      else if (x.strokes.every((s) => s.t != null)) say(null);
+      if (!x.color) {
+        // A drawing round a passage is an excerpt: snap its outline to the lines it covers, take their words, and show
+        // the piece of the page with those words under it. A drawing round nothing with text stays a drawing.
+        const draw = () => {
+          const said = 'A drawing on the page';
+          slot.innerHTML = `<span class="ink-say">${said}</span>`;
+          const c = document.createElement('canvas');
+          slot.prepend(c);
+          scrap(c, x, ink.aspect);
+        };
+        const snap = (t) => {
+          const lines = (t && t.lines ? t.lines : []).filter((l) => over(l, x));
+          if (!lines.length) return draw();
+          const rect = {
+            x0: Math.min(...lines.map((l) => l.x0)),
+            x1: Math.max(...lines.map((l) => l.x1)),
+            y0: Math.min(...lines.map((l) => l.y0)),
+            y1: Math.max(...lines.map((l) => l.y1)),
+          };
+          const words = lines
+            .map((l) => t.str.slice(l.a, l.b).trim())
+            .filter(Boolean)
+            .join(' ')
+            .replace(/(\p{L})[-\u00ad¬] (?=\p{Ll})/gu, '$1');
+          if (!words) return draw();
+          x.snap = rect;
+          x.text = words;
+          const c = document.createElement('canvas');
+          slot.innerHTML = '<span class="ink-say">A passage marked by hand</span>';
+          slot.prepend(c);
+          scrap(c, { ...x, ...rect }, ink.aspect);
+          const q = document.createElement('blockquote');
+          q.innerHTML = `<mark>${esc(words)}</mark>`;
+          slot.appendChild(q);
+          tools.hidden = false;
+        };
+        if (r.text) {
+          const t = r.text.words(x.page, snap);
+          if (t) snap(t);
+          else draw();
+        } else draw();
+      } else if (x.strokes.every((s) => s.t != null)) say(null);
       else {
         const t = r.text.words(x.page, say);
         if (t) say(t);
@@ -642,6 +682,15 @@ export class BookUI {
     }
     return out;
   }
+}
+
+/** Is this line of text mostly inside that drawing's box? (a line the hand passed over, not one it brushed) */
+function over(line, x) {
+  const w = Math.min(line.x1, x.x1) - Math.max(line.x0, x.x0);
+  const h = Math.min(line.y1, x.y1) - Math.max(line.y0, x.y0);
+  if (w <= 0 || h <= 0) return false;
+  const area = (line.x1 - line.x0) * (line.y1 - line.y0) || 1;
+  return (w * h) / area >= 0.4;
 }
 
 /** How far a note stands from a mark's box: zero when it is inside it. */
