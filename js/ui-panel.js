@@ -12,6 +12,7 @@ import { geminiKey, setGeminiKey } from './translate.js';
 import { forgetLookedUp, countedLookedUp } from './dictionary.js';
 import { voiceTotals } from './store.js';
 import { packInstalled, installPack, removePack, packAbout, PACK_URL, PACK_NOTICE } from './pack.js';
+import { BIG, bigInstalled, installBig, removeBig } from './bigdict.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
 import { $, choose, esc, field, fill, slider, typing } from './ui-common.js';
@@ -260,6 +261,9 @@ export class PanelUI {
            <div class="line" style="margin-top:10px"><span>Arabic pack<br><span class="quiet" id="st-pack-state">Not downloaded.</span></span>
              <span style="display:flex;gap:6px"><button type="button" class="btn" id="st-pack-get">Download</button><button type="button" class="btn ghost" id="st-pack-drop" hidden>Remove</button></span></div>
            <p class="quiet">A second dictionary, 0.7 MB, for the words the app's own does not have: it takes the Arabic from about six words in ten to more than nine in ten. It is FreeDict's English-Arabic dictionary, which is <b>GPL</b> (version 2 or later) - free to use, share and change under that licence. It is not part of the app: it is fetched only when you press Download, kept on this device, and deleted when you press Remove. <a id="st-pack-notice" href="dict/eng-ara-NOTICE.txt" target="_blank" rel="noopener">Its notice, version and source</a>. Source: <a href="https://freedict.org/downloads/" target="_blank" rel="noopener">freedict.org</a>.</p>
+           <div class="line" style="margin-top:10px"><span>Bigger English–Arabic dictionary<br><span class="quiet" id="st-big-state">Not downloaded.</span></span>
+             <span style="display:flex;gap:6px"><button type="button" class="btn" id="st-big-get">Download</button><button type="button" class="btn ghost" id="st-big-drop" hidden>Remove</button></span></div>
+           <p class="quiet">A bigger English–Arabic dictionary, ${(BIG['en-ar'].bytes / 1e6).toFixed(1)} MB, ${BIG['en-ar'].words.toLocaleString('en-US')} headwords, with Arabic for ${BIG['en-ar'].withArabic.toLocaleString('en-US')} of them and English definitions for the rest. Licence <b>${BIG['en-ar'].licence}</b> (share-alike: the dictionary file stays under that licence, the app does not). Made from ${BIG['en-ar'].sources}. It is not part of the app: nothing is downloaded until you press Download, it stays on this device, and Remove deletes it. <a href="${BIG['en-ar'].notice}" target="_blank" rel="noopener">Its notice, sources and licence</a>.</p>
            <p class="quiet">The key is stored on this device only: not in your books, not in a backup, and it never leaves the device except in the call to Google that asks for the translation. With a key, translations come from Gemini; without one - or if Google refuses the call - they come from the free service instead. Replace the key by pasting a new one and saving.</p>
          </section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div>
@@ -351,6 +355,36 @@ export class PanelUI {
       await removePack();
       await showPack();
       app.ui.toast('Arabic pack removed from this device', 2600);
+    });
+    const bigState = body.querySelector('#st-big-state');
+    const bigGet = body.querySelector('#st-big-get');
+    const bigDrop = body.querySelector('#st-big-drop');
+    const showBig = async () => {
+      const has = await bigInstalled('en-ar');
+      bigDrop.hidden = !has;
+      bigGet.hidden = has;
+      bigState.textContent = has ? `Downloaded, ${BIG['en-ar'].words.toLocaleString('en-US')} headwords (${BIG['en-ar'].licence}).` : 'Not downloaded.';
+    };
+    showBig();
+    bigGet.addEventListener('click', async () => {
+      bigGet.disabled = true;
+      bigState.textContent = 'Downloading… 0%';
+      try {
+        await installBig('en-ar', (done, total) => {
+          bigState.textContent = `Downloading… ${Math.round((done / total) * 100)}%`;
+        });
+        await showBig();
+        app.ui.toast('Bigger English–Arabic dictionary downloaded', 3000);
+      } catch (err) {
+        bigState.textContent = 'Could not download it just now. Try again with a connection.';
+      } finally {
+        bigGet.disabled = false;
+      }
+    });
+    bigDrop.addEventListener('click', async () => {
+      await removeBig('en-ar');
+      await showBig();
+      app.ui.toast('Bigger dictionary removed from this device', 2600);
     });
     body.querySelector('#st-save').addEventListener('click', () => app.backUp());
     body.querySelector('#st-back').addEventListener('click', () => $('backup-input').click());

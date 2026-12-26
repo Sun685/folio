@@ -1,0 +1,21 @@
+English-Arabic dictionary for Folio
+===================================
+
+Licence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+The dictionary data is offered under that licence. Folio's own code is not:
+it is a separate file, fetched only when the reader asks for it.
+
+Made by the koreader-dicts project (MIT toolchain)
+https://github.com/DanielGregorini/koreader-dicts
+from these sources:
+
+  Arabic WordNet (AWN v2), via Open Multilingual Wordnet 1.4 -- CC BY-SA 3.0
+  Princeton WordNet 3.0 -- WordNet 3.0 licence (Princeton University)
+  English Wiktionary, via kaikki.org (wiktextract) -- CC BY-SA 4.0
+  OpenSubtitles 2018 frequency lists (hermitdave/FrequencyWords) -- CC BY-SA 4.0
+
+Form: 155,624 headwords, 32,451 of them with an Arabic meaning, the rest with
+English definitions. Re-cut into one file per first letter for Folio, with the
+StarDict markup turned into plain text. No words were added or removed.
+
+Changes: format only (StarDict .dict/.idx to gzip JSON, HTML markup to text).

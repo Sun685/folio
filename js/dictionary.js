@@ -1,6 +1,8 @@
 // The dictionary she reads with. One file on the device (a word, its meaning, how it is said), fetched the first
 // time she picks a word and kept by the service worker, so a word can be looked up with no connection at all.
 
+import { bigLookUp, bigInstalled } from './bigdict.js';
+
 const FILE = 'dict/dict-en.json.gz';
 
 let words = null; // word -> [meaning number, said]
@@ -146,16 +148,33 @@ export async function lookUp(picked) {
   const db = await loadDictionary();
   if (!db) return null;
   const base = PLAIN(w).replace(/'s$/, '');
+  const forms = formsOf(base);
   let first = null;
-  for (const t of formsOf(base)) {
+  let best = null;
+  for (const t of forms) {
     const hit = db[t];
     if (!hit) continue;
     const ar = Array.isArray(hit[2]) ? hit[2] : hit[2] ? [hit[2]] : [];
     const found = { word: t, gloss: meanings[hit[0]] || '', ipa: typeof hit[1] === 'string' ? hit[1] : '', ar: ar.join('\u060c '), form: base };
-    if (found.ar) return found;
+    if (found.ar) {
+      best = found;
+      break;
+    }
     if (!first) first = found;
   }
-  return first;
+  // the bigger dictionary, when she has downloaded it, answers what the small one cannot: an Arabic meaning for a word
+  // it knows only in English, or a word it does not carry at all
+  let big = null;
+  try {
+    if (await bigInstalled()) big = await bigLookUp(w, forms);
+  } catch {}
+  if (big) {
+    const picked = best || first || { word: big.word, gloss: '', ipa: '', ar: '', form: base };
+    const ar = picked.ar || big.ar || '';
+    const gloss = big.def && big.def.length > (picked.gloss || '').length ? big.def : picked.gloss || '';
+    return { ...picked, ar, gloss, big: true };
+  }
+  return best || first;
 }
 
 // ------------------------------------------------------------------ words looked up once, and kept
