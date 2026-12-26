@@ -152,7 +152,13 @@ export class ExtraUI {
       const t = await pageWords(r, p).catch(() => null);
       if (t) sample += t.slice(0, 2200) + ' ';
     }
-    if (sample.replace(/\s+/g, '').length < 40) return ''; // (a book of pictures: nothing to judge it by yet)
+    if (sample.replace(/\s+/g, '').length < 40) {
+      // a book of pictures: nothing to judge it by. Remembered as unknown so the question is not asked again on
+      // every tick - reading the text of four pages, over and over, is work a phone should not be doing.
+      this.langOf = r.meta.id;
+      this.lang = '';
+      return '';
+    }
     const lang = looksArabic(sample) ? 'ar' : 'other';
     try {
       localStorage.setItem('folio.lang.' + r.meta.id, lang);
