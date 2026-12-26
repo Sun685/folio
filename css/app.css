@@ -1371,6 +1371,16 @@ input[type='range']::-moz-range-thumb {
   font-size: 14px;
   color: var(--text2);
 }
+/* a row of the library: the book, then the chip of the shelf it is on, at the right */
+.rows.books li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.rows.books li > button[data-id] {
+  min-width: 0;
+}
 /* how far through a book she is: a bar under the title, in the list of every book */
 .rows.books .w .pg {
   display: block;
@@ -1389,12 +1399,12 @@ input[type='range']::-moz-range-thumb {
 }
 /* which shelf it is on: one tap moves it on to the next */
 .rows.books .st {
-  display: inline-block;
+  display: block;
   width: max-content;
   max-width: 100%;
   height: 24px;
   min-height: 0;
-  margin: 2px 0 8px 10px;
+  margin: 0 2px 0 0;
   padding: 0 10px;
   border-radius: 999px;
   line-height: 24px;
