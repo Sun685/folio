@@ -366,6 +366,19 @@ export class UI {
     });
   }
 
+  /** A new build is here and waits for one tap. Nothing of hers is in the cache, so a reload costs her nothing. */
+  newBuild() {
+    this.toast('A new version of Folio is ready.', 300000);
+    const t = $('toast');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = 'Load it';
+    b.addEventListener('click', () => location.reload());
+    t.append(b);
+    t.classList.add('offer');
+  }
+
   nudge(which) {
     this.toast(which === 'end' ? 'The end' : 'Front cover', 1400);
   }

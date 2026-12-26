@@ -1778,9 +1778,50 @@ app.init().catch((err) => {
 
 // Offline support. Service workers need a secure context (https:// or localhost); add ?dev to the URL
 // while editing the app so a cached copy never shadows your changes.
+//
+// A new build has to reach her without her deleting the icon. The worker is looked for on every launch and every time
+// the app comes back to the front, never out of the HTTP cache; and when a new one takes over, the page is loaded again
+// at once if nothing is in flight (on the shelf, no book open), or offered as one tap if she is in the middle of
+// something. Her books, marks, notes and recordings are in IndexedDB and her key in localStorage: neither is touched by
+// a version bump or a reload, so nothing of hers can be lost this way.
 if ('serviceWorker' in navigator && window.isSecureContext) {
-  if (!new URLSearchParams(location.search).has('dev')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  else
+  if (!new URLSearchParams(location.search).has('dev')) {
+    const controlled = !!navigator.serviceWorker.controller;
+    let loading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!controlled || loading) return; // (the first install is not an update)
+      loading = true;
+      if (app.reader.isOpen || app.reader.phase === 'opening' || (app.ui && app.ui.rec)) app.ui.newBuild();
+      else location.reload();
+    });
+    navigator.serviceWorker
+      .register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        const take = () => {
+          if (!controlled || loading) return;
+          loading = true;
+          if (app.reader.isOpen || app.reader.phase === 'opening' || (app.ui && app.ui.rec)) app.ui.newBuild();
+          else location.reload();
+        };
+        const watch = (worker) => {
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'activated') take();
+          });
+        };
+        reg.addEventListener('updatefound', () => watch(reg.installing));
+        watch(reg.waiting);
+        const check = () => reg.update().catch(() => {});
+        check();
+        // (an iOS home-screen app is usually woken, not navigated: ask again whenever it comes back to the front)
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) check();
+        });
+        window.addEventListener('focus', check);
+        window.addEventListener('pageshow', check);
+      })
+      .catch(() => {});
+  } else
     // ?dev: let go of a worker registered on an earlier visit, so its cache can't serve old files
     navigator.serviceWorker
       .getRegistrations()
