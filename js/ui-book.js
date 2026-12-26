@@ -528,6 +528,7 @@ export class BookUI {
     if (!want.length) return;
     const title = (r.meta && r.meta.title) || 'Folio';
     const files = [];
+    const mineOf = await this.notesForMarks(all).catch(() => new Map());
     const md = [`# ${title}`, '', `${want.length} ${want.length === 1 ? 'mark' : 'marks'}, in page order.`, ''];
     let n = 0;
     for (const i of want) {
@@ -549,7 +550,7 @@ export class BookUI {
       }
       if (x.text) md.push(`> ${x.text}`, '');
       else md.push('_A drawing on the page._', '');
-      const mine = await this.noteForMark(x).catch(() => '');
+      const mine = mineOf.get(i) || '';
       if (mine) md.push(mine, '');
       md.push('---', '');
     }
@@ -583,15 +584,53 @@ export class BookUI {
     this.toast(`Saved: ${base}.zip (${files.length} files)`, 3800);
   }
 
-  /** Her own words about a mark, if she wrote any near it. */
+  /** Her own words about a mark: the nearest note on that page, and only if it is near enough to belong to it. */
   async noteForMark(x) {
     const r = this.app.reader;
     const list = await this.writtenNotes(r.meta.id).catch(() => []);
-    const hit = list.find(
-      (n) => n.page === x.page && n.text && n.u != null && n.u >= x.x0 - 0.04 && n.u <= x.x1 + 0.04 && n.v >= x.y0 - 0.04 && n.v <= x.y1 + 0.04,
-    );
-    return hit ? hit.text : '';
+    const near = list
+      .filter((n) => n.page === x.page && n.text && n.u != null)
+      .map((n) => ({ n, d: gap(x, n) }))
+      .filter((v) => v.d <= 0.05)
+      .sort((a, b) => a.d - b.d);
+    return near.length ? near[0].n.text : '';
   }
+
+  /**
+   * One note, one mark: each note goes to the nearest mark that wants it, so a note written between two marks is
+   * not printed under both of them in an export.
+   */
+  async notesForMarks(rows) {
+    const r = this.app.reader;
+    const list = await this.writtenNotes(r.meta.id).catch(() => []);
+    const out = new Map();
+    const taken = new Set();
+    for (const n of list) {
+      if (!n.text || n.u == null) continue;
+      let best = -1;
+      let bestD = Infinity;
+      rows.forEach((x, i) => {
+        if (x.page !== n.page || taken.has(i)) return;
+        const d = gap(x, n);
+        if (d <= 0.05 && d < bestD) {
+          best = i;
+          bestD = d;
+        }
+      });
+      if (best >= 0) {
+        taken.add(best);
+        out.set(best, n.text);
+      }
+    }
+    return out;
+  }
+}
+
+/** How far a note stands from a mark's box: zero when it is inside it. */
+function gap(x, n) {
+  const dx = Math.max(x.x0 - n.u, 0, n.u - x.x1);
+  const dy = Math.max(x.y0 - n.v, 0, n.v - x.y1);
+  return Math.hypot(dx, dy);
 }
 
 /** The piece of the page a mark lies on, with her ink on it, cut out at a size worth sending. */
