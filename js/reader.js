@@ -948,8 +948,10 @@ export class Reader {
       this._saveT = setTimeout(() => this.saveSpread(), 500);
       return;
     }
-    // your place is where you were reading: a look elsewhere doesn't move it
-    const at = this.finger || this;
+    // Your place is where you were reading: a look elsewhere doesn't move it. But once she has jumped somewhere and the
+    // leaves have come down there, that IS where she is reading - the old place is only the way back. Saving the old one
+    // meant a book she had gone to page 13 in reopened on page 2, with the go-to slider still saying 13.
+    const at = this.finger && this.s !== this.jumpLanded ? this.finger : this;
     this.meta.spread = at.s;
     if (this.solo) this.meta.side = at.side;
     else delete this.meta.side;

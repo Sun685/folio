@@ -192,9 +192,11 @@ export function layout(metas, { group = 'none', order = 'added', reverse = false
   const groups = new Map();
   const add = (key, label, sortKey, m) => {
     if (!groups.has(key)) groups.set(key, { label, sortKey, metas: [] });
-    groups.get(key).metas.push(m);
+    if (m) groups.get(key).metas.push(m);
   };
   if (group === 'status') {
+    // all four shelves, empty ones too: she should see where a book can go, not only where books already are
+    for (const k of STATUSES) add(k, STATUS_LABEL[k], String(STATUS_ORDER[k]), null);
     for (const m of metas) {
       const s = status(m);
       add(s, STATUS_LABEL[s], String(STATUS_ORDER[s]), m);
