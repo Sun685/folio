@@ -50,34 +50,112 @@ export function pickedWord(text) {
   return t;
 }
 
-const PLAIN = (s) => s.toLowerCase().replace(/[’]/g, "'").replace(/^'+|'+$/g, '');
+const PLAIN = (s) => s.toLowerCase().replace(/[\u2019]/g, "'").replace(/^'+|'+$/g, '');
 
-/** What the dictionary says about a word: its meaning and how it is said, or null. */
+/**
+ * The forms the dictionary does not carry: a verb that changes its vowel (went -> go), a plural that changes inside the
+ * word (children -> child), an adjective with a different comparative (better -> good). The rules below find most of
+ * what a reader meets; this covers the rest, so a common irregular word is not the one that misses.
+ */
+const IRREGULAR = {
+  went: 'go', gone: 'go', goes: 'go', going: 'go',
+  was: 'be', were: 'be', been: 'be', am: 'be', is: 'be', are: 'be',
+  had: 'have', has: 'have', having: 'have',
+  did: 'do', done: 'do', does: 'do', doing: 'do',
+  said: 'say', says: 'say',
+  took: 'take', taken: 'take', takes: 'take',
+  made: 'make', came: 'come', gave: 'give', given: 'give',
+  saw: 'see', seen: 'see', knew: 'know', known: 'know',
+  thought: 'think', brought: 'bring', bought: 'buy', caught: 'catch',
+  taught: 'teach', fought: 'fight', sought: 'seek', sold: 'sell', told: 'tell',
+  found: 'find', held: 'hold', kept: 'keep', left: 'leave', meant: 'mean',
+  met: 'meet', paid: 'pay', ran: 'run', sat: 'sit', stood: 'stand',
+  spoke: 'speak', spoken: 'speak', wrote: 'write', written: 'write',
+  drove: 'drive', driven: 'drive', broke: 'break', broken: 'break',
+  chose: 'choose', chosen: 'choose', ate: 'eat', eaten: 'eat',
+  fell: 'fall', fallen: 'fall', felt: 'feel', grew: 'grow', grown: 'grow',
+  heard: 'hear', lost: 'lose', sent: 'send', spent: 'spend', built: 'build',
+  began: 'begin', begun: 'begin', drank: 'drink',
+  flew: 'fly', flown: 'fly', forgot: 'forget', forgotten: 'forget',
+  got: 'get', gotten: 'get', hung: 'hang', lay: 'lie', lain: 'lie',
+  led: 'lead', lent: 'lend', lit: 'light', rode: 'ride', ridden: 'ride',
+  rose: 'rise', risen: 'rise', sang: 'sing', sung: 'sing', sank: 'sink',
+  slept: 'sleep', stole: 'steal', stolen: 'steal',
+  swam: 'swim', sworn: 'swear', threw: 'throw', thrown: 'throw',
+  understood: 'understand', woke: 'wake', woken: 'wake', wore: 'wear',
+  worn: 'wear', won: 'win',
+  children: 'child', men: 'man', women: 'woman', people: 'person',
+  feet: 'foot', teeth: 'tooth', mice: 'mouse', geese: 'goose', oxen: 'ox', lice: 'louse',
+  better: 'good', best: 'good', worse: 'bad', worst: 'bad',
+  further: 'far', furthest: 'far', elder: 'old', eldest: 'old',
+};
+
+/** Every form of the word worth looking up: the word itself first, then the base forms it could have come from. */
+function formsOf(base) {
+  const out = [base];
+  const add = (...xs) => {
+    for (const x of xs) if (x && x.length > 1 && !out.includes(x)) out.push(x);
+  };
+  if (IRREGULAR[base]) add(IRREGULAR[base]);
+  if (base.endsWith("'s")) add(base.slice(0, -2));
+  // plurals and third-person -s: studies -> study, boxes -> box, buses -> bus, cats -> cat
+  if (base.endsWith('ies') && base.length > 4) add(base.slice(0, -3) + 'y');
+  if (base.endsWith('ves') && base.length > 4) add(base.slice(0, -3) + 'f', base.slice(0, -3) + 'fe');
+  if (/(s|x|z|ch|sh|o)es$/.test(base)) add(base.slice(0, -2));
+  if (base.endsWith('es')) add(base.slice(0, -1));
+  if (base.endsWith('s') && !base.endsWith('ss')) add(base.slice(0, -1));
+  // pasts: tried -> try, walked -> walk, stopped -> stop, loved -> love, planned -> plan
+  if (base.endsWith('ied') && base.length > 4) add(base.slice(0, -3) + 'y');
+  if (base.endsWith('ed') && base.length > 3) {
+    const stem = base.slice(0, -2);
+    add(stem, stem + 'e');
+    if (/([b-df-hj-np-tv-z])\1$/.test(stem)) add(stem.slice(0, -1));
+  }
+  // -ing: running -> run, making -> make, lying -> lie, studying -> study
+  if (base.endsWith('ing') && base.length > 4) {
+    const stem = base.slice(0, -3);
+    add(stem, stem + 'e');
+    if (/([b-df-hj-np-tv-z])\1$/.test(stem)) add(stem.slice(0, -1));
+    add(stem.slice(0, -1) + 'ie');
+  }
+  // comparatives and superlatives: happier -> happy, biggest -> big, nicer -> nice, larger -> large
+  for (const [suf, cut] of [['est', 3], ['er', 2]]) {
+    if (base.endsWith(suf) && base.length > cut + 1) {
+      const stem = base.slice(0, -cut);
+      add(stem, stem + 'e', stem + 'y');
+      if (/([b-df-hj-np-tv-z])\1$/.test(stem)) add(stem.slice(0, -1));
+    }
+  }
+  // adverbs made from adjectives: quickly -> quick
+  if (base.endsWith('ly') && base.length > 4) {
+    const stem = base.slice(0, -2);
+    add(stem, stem + 'le', stem.replace(/i$/, 'y'));
+  }
+  return out;
+}
+
+/**
+ * What the dictionary says about a word: its meaning and how it is said, or null. A word a reader meets is often not
+ * the form the dictionary keeps (books, walked, children, better), so the word itself is tried first, then the base
+ * forms it could have come from - and a base form that carries an Arabic meaning is preferred over an inflected
+ * headword that has only a definition, since what she picked is a word she wants to understand.
+ */
 export async function lookUp(picked) {
   const w = pickedWord(picked);
   if (!w) return null;
   const db = await loadDictionary();
   if (!db) return null;
   const base = PLAIN(w).replace(/'s$/, '');
-  const tries = [base];
-  // the forms a reader meets: plurals, pasts, -ing, comparatives - and the word as it stands, in case it is one
-  if (base.endsWith('ies')) tries.push(base.slice(0, -3) + 'y');
-  if (base.endsWith('es')) tries.push(base.slice(0, -2));
-  if (base.endsWith('s')) tries.push(base.slice(0, -1));
-  if (base.endsWith('ied')) tries.push(base.slice(0, -3) + 'y');
-  if (base.endsWith('ed')) tries.push(base.slice(0, -2), base.slice(0, -1));
-  if (base.endsWith('ing')) tries.push(base.slice(0, -3), base.slice(0, -3) + 'e');
-  if (base.endsWith('er')) tries.push(base.slice(0, -2), base.slice(0, -1));
-  if (base.endsWith('est')) tries.push(base.slice(0, -3), base.slice(0, -2));
-  if (/([b-df-hj-np-tv-z])\1$/.test(base)) tries.push(base.slice(0, -1)); // (stopped -> stop)
-  for (const t of tries) {
+  let first = null;
+  for (const t of formsOf(base)) {
     const hit = db[t];
-    if (hit) {
-      const ar = Array.isArray(hit[2]) ? hit[2] : hit[2] ? [hit[2]] : [];
-      return { word: t, gloss: meanings[hit[0]] || '', ipa: typeof hit[1] === 'string' ? hit[1] : '', ar: ar.join('، ') };
-    }
+    if (!hit) continue;
+    const ar = Array.isArray(hit[2]) ? hit[2] : hit[2] ? [hit[2]] : [];
+    const found = { word: t, gloss: meanings[hit[0]] || '', ipa: typeof hit[1] === 'string' ? hit[1] : '', ar: ar.join('\u060c '), form: base };
+    if (found.ar) return found;
+    if (!first) first = found;
   }
-  return null;
+  return first;
 }
 
 // ------------------------------------------------------------------ words looked up once, and kept
