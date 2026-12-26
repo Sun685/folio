@@ -932,13 +932,22 @@ export class Reader {
     if (this.ink) this.ink.saveNow();
     if (!this._saveT) return;
     clearTimeout(this._saveT);
-    this.saveSpread();
+    this.saveSpread(true); // (the app is going away: what is in hand now is the place, whatever is in the air)
   }
 
 
-  saveSpread() {
+  saveSpread(force = false) {
     this._saveT = 0;
     if (!this.meta || !this.active || this.held) return;
+    // The leaves may still be falling over to your place - a book has just opened and the last few are on their way,
+    // or a jump is under way. What lies on the left at that instant is not where she is: a book opened at leaf 5
+    // begins at leaf 2 while the three leaves that take it there are still in the air, and saving that moved her back
+    // a few pages on every single reopen. So the save waits until the book is still.
+    if (!force && (this.phase !== 'reading' || this.flights.length || this.riding)) {
+      clearTimeout(this._saveT);
+      this._saveT = setTimeout(() => this.saveSpread(), 500);
+      return;
+    }
     // your place is where you were reading: a look elsewhere doesn't move it
     const at = this.finger || this;
     this.meta.spread = at.s;
