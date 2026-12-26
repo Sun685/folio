@@ -184,40 +184,6 @@ export async function checkKey(key) {
   return { ok: false, why: last === 'net' ? 'net' : last || 'net' };
 }
 
-/** Every request has a deadline: a connection that stalls has to end in a sentence, not in "Translating…" for ever. */
-async function within(url, opts, ms) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), ms);
-  try {
-    return await fetch(url, { ...opts, signal: ctrl.signal });
-  } finally {
-    clearTimeout(t);
-  }
-}
-
-/** Is this key one Google will take? One small call, asked when she saves it. → { ok, why } */
-export async function checkKey(key) {
-  const k = String(key || '').trim();
-  if (!k) return { ok: false, why: 'empty' };
-  try {
-    const res = await within(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(k)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: 'ping' }] }], generationConfig: { maxOutputTokens: 1, temperature: 0 } }),
-      },
-      20000,
-    );
-    if (res.ok) return { ok: true, why: '' };
-    if (res.status === 429) return { ok: true, why: 'quota' }; // (a real key, busy this minute)
-    if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, why: 'refused' };
-    return { ok: false, why: 'HTTP ' + res.status };
-  } catch {
-    return { ok: false, why: 'no answer' };
-  }
-}
-
 /**
  * A translation through her key. → the words, or null when there is no key or Google says no.
  * `before` and `after` are the words either side of this passage, and `terms` are the words she keeps to learn: both go
