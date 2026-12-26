@@ -2244,6 +2244,31 @@ body[data-mode='reading'] #empty {
   object-fit: contain;
 }
 
+/* choosing marks, and sending them out */
+.marks-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.marks-bar .grow {
+  flex: 1;
+}
+.marks-bar .btn {
+  padding: 0 14px;
+  min-height: 36px;
+}
+.mr .tick {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 5px 0 0;
+  accent-color: var(--fg);
+}
+.mr .tick[hidden] {
+  display: none;
+}
+
 /* a mark in the Notes tab: its words as words, or a drawing said to be a drawing */
 .rows.notes li.mark-li {
   margin-bottom: 6px;

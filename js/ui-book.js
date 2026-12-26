@@ -9,6 +9,7 @@ import { firstInside, pageOf } from './leaves.js';
 import { notesOn } from './textmarks.js';
 import { $, esc, field, typing } from './ui-common.js';
 import { wordsUnder } from './words.js';
+import { zip } from './zip.js';
 
 const AT_ONCE = 120; // rows of finds laid out at a time
 
@@ -298,13 +299,20 @@ export class BookUI {
       if (w) w.addEventListener('click', () => this.noteOnPage());
       return;
     }
-    box.innerHTML = `<div class="line" style="justify-content:flex-end" hidden><button type="button" class="ib" data-act="copy-notes" aria-label="Copy the highlighted words" title="Copy the highlighted words">${ICON.copy}</button></div>
+    box.innerHTML = `<div class="line marks-bar">
+        <button type="button" class="btn ghost" data-act="sel">Select</button>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-act="sel-all" hidden>All</button>
+        <button type="button" class="btn ghost" data-act="copy-notes" aria-label="Copy the highlighted words" title="Copy the highlighted words" hidden>${ICON.copy}</button>
+        <button type="button" class="btn primary" data-act="export-marks" hidden>Export</button>
+      </div>
       <ul class="rows notes">${rows
         .map((x, i) =>
           x.flag != null
             ? `<li class="flag"><i></i><input data-flag="${x.flag}" value="${esc((meta.flagNames || {})[x.flag] || '')}" placeholder="${esc(chapter(x.page) || 'Bookmark')}" aria-label="The bookmark's name" autocomplete="off" enterkeyhint="done"><button type="button" class="n" data-page="${x.page}" aria-label="Go to page ${esc(r.pageName(x.page))}">${esc(r.pageName(x.page))}</button></li>`
             : `<li class="mark-li"><div class="mr${x.color ? '' : ' ink'}" data-page="${x.page}" data-note="${i}"${x.color ? ` style="--c:rgb(${x.color.join(',')})"` : ''}>
                 ${x.color ? '<span class="w lit" aria-hidden="true"></span>' : '<span class="w ink" aria-hidden="true"></span>'}
+                <input type="checkbox" class="tick" data-tick="${i}" aria-label="Choose this one" hidden>
                 <span class="mt"></span>
                 <button type="button" class="ib attach" data-attach="${i}" aria-label="Write a note about this">${ICON.note}</button>
                 <button type="button" class="ib share" data-share="${i}" aria-label="Send this to another app">${ICON.share}</button>
@@ -316,11 +324,60 @@ export class BookUI {
     this.markRows = rows;
     // (one listener on the pane, not one on each row: the pane is drawn again whenever the notes change, and a
     //  listener on a row that has been replaced is a button that does nothing)
+    this.sel = this.sel || new Set();
+    const bar = box.firstElementChild;
+    const setSel = (on) => {
+      this.selMode = on;
+      for (const t of box.querySelectorAll('[data-tick]')) {
+        t.hidden = !on;
+        if (!on) t.checked = false;
+      }
+      if (!on) this.sel.clear();
+      bar.querySelector('[data-act="sel"]').textContent = on ? 'Done' : 'Select';
+      bar.querySelector('[data-act="sel-all"]').hidden = !on;
+      bar.querySelector('[data-act="export-marks"]').hidden = !on;
+      countSel();
+    };
+    const countSel = () => {
+      const b = bar.querySelector('[data-act="export-marks"]');
+      b.textContent = this.sel.size ? `Export ${this.sel.size}` : 'Export';
+      b.disabled = !this.sel.size;
+    };
+    bar.querySelector('[data-act="sel"]').addEventListener('click', () => setSel(!this.selMode));
+    bar.querySelector('[data-act="sel-all"]').addEventListener('click', () => {
+      const all = this.sel.size < (this.markRows || []).length;
+      this.sel.clear();
+      if (all) for (let i = 0; i < (this.markRows || []).length; i++) this.sel.add(i);
+      for (const t of box.querySelectorAll('[data-tick]')) t.checked = all;
+      countSel();
+    });
+    bar.querySelector('[data-act="export-marks"]').addEventListener('click', () => this.exportMarks());
+    box.addEventListener('change', (e) => {
+      const t = e.target.closest('[data-tick]');
+      if (!t) return;
+      if (t.checked) this.sel.add(+t.dataset.tick);
+      else this.sel.delete(+t.dataset.tick);
+      countSel();
+    });
     box.addEventListener(
       'click',
       (this.markActions ??= (e) => {
         const sh = e.target.closest('[data-share]');
         const at = e.target.closest('[data-attach]');
+        // ticking, or a tap while choosing: the row is a choice then, not a way to the page
+        if (e.target.closest('[data-tick]')) {
+          e.stopPropagation();
+          return;
+        }
+        if (this.selMode && !sh && !at) {
+          const t = e.target.closest('.mr') && e.target.closest('.mr').querySelector('[data-tick]');
+          if (t) {
+            e.stopPropagation();
+            t.checked = !t.checked;
+            t.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          return;
+        }
         if (!sh && !at) return;
         e.stopPropagation();
         const x = (this.markRows || [])[+(sh ? sh.dataset.share : at.dataset.attach)];
@@ -458,6 +515,72 @@ export class BookUI {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     if (said) this.copy(said);
     this.toast(said ? 'Picture saved, and the words copied beside it.' : 'Picture saved.', 3800);
+  }
+
+  /**
+   * The marks she ticked, out in one file: a Markdown file in page order, each one with its page, its words, its
+   * picture where it has one, and her note beneath it - zipped with the pictures so nothing is lost on the way.
+   */
+  async exportMarks() {
+    const r = this.app.reader;
+    const all = this.markRows || [];
+    const want = [...(this.sel || [])].filter((i) => all[i]).sort((a, b) => a - b);
+    if (!want.length) return;
+    const title = (r.meta && r.meta.title) || 'Folio';
+    const files = [];
+    const md = [`# ${title}`, '', `${want.length} ${want.length === 1 ? 'mark' : 'marks'}, in page order.`, ''];
+    let n = 0;
+    for (const i of want) {
+      const x = all[i];
+      n++;
+      const where = r.pageName(x.page);
+      md.push(`## Page ${where}`, '');
+      let cv = null;
+      try {
+        cv = await cutOut(x, r, 1200);
+      } catch {}
+      if (cv) {
+        const blob = await new Promise((ok) => cv.toBlob((b) => ok(b), 'image/png'));
+        if (blob) {
+          const name = `${String(n).padStart(2, '0')}-page-${String(where).replace(/[^\w\u0600-\u06ff-]/g, '')}.png`;
+          files.push({ name: `images/${name}`, blob });
+          md.push(`![Page ${where}](images/${name})`, '');
+        }
+      }
+      if (x.text) md.push(`> ${x.text}`, '');
+      else md.push('_A drawing on the page._', '');
+      const mine = await this.noteForMark(x).catch(() => '');
+      if (mine) md.push(mine, '');
+      md.push('---', '');
+    }
+    const base = `${title} — highlights`.replace(/[\\/:*?"<>|]/g, '-');
+    files.unshift({ name: `${base}.md`, blob: new Blob([md.join('\n')], { type: 'text/markdown' }) });
+    let zipBlob = null;
+    try {
+      zipBlob = await zip(files);
+    } catch {}
+    if (!zipBlob) {
+      this.toast('The file could not be made.', 3200);
+      return;
+    }
+    const out = new File([zipBlob], `${base}.zip`, { type: 'application/zip' });
+    if (navigator.canShare && navigator.canShare({ files: [out] })) {
+      try {
+        await navigator.share({ files: [out], title: `${base}.zip` });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(out);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${base}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    this.toast(`Saved: ${base}.zip (${files.length} files)`, 3800);
   }
 
   /** Her own words about a mark, if she wrote any near it. */
