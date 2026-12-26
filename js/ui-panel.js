@@ -334,18 +334,22 @@ export class PanelUI {
         app.ui.toast(seen.why === 'quota' ? 'Key saved (over its limit just now)' : 'Key works and is saved', 3200);
         return;
       }
-      if (seen.why === 'no answer') {
-        setGeminiKey(v);
-        showKey();
-        keyState.textContent = 'Could not ask Google just now (no answer). The key is saved; it will be used on the next translation.';
-        app.ui.toast('Key saved; not checked (no answer)', 3200);
+      // Only a key Google itself refuses stops the save. Anything else - a model name that has gone (404), a service
+      // that did not answer, a network that dropped - is not her key's fault, and she keeps the key.
+      if (seen.why === 'refused') {
+        keyState.textContent = 'Google refused this key. Nothing was saved: copy the whole key from Google AI Studio and paste it again.';
+        app.ui.toast('That key was refused, so it was not saved', 3600);
         return;
       }
+      setGeminiKey(v);
+      showKey();
       keyState.textContent =
-        seen.why === 'refused'
-          ? 'Google refused this key. Nothing was saved: copy the whole key from Google AI Studio and paste it again.'
-          : `Google did not accept this key (${seen.why}). Nothing was saved.`;
-      app.ui.toast('That key was refused, so it was not saved', 3600);
+        seen.why === 'net'
+          ? 'The key is saved. Google could not be reached just now, so it was not tested; it will be used on the next translation.'
+          : seen.why === 'model'
+            ? 'The key is saved. Google did not have the model the app asks for (that is our side, not your key); it will be used on the next translation.'
+            : `The key is saved. The test did not come back as expected (${seen.why}) - that is our side, not your key.`;
+      app.ui.toast('Key saved', 3000);
     });
     keyClear.addEventListener('click', () => {
       setGeminiKey('');

@@ -144,6 +144,57 @@ async function within(url, opts, ms) {
   }
 }
 
+/**
+ * Is this key one Google will take? One small call, asked when she saves it, made exactly as the translation itself is
+ * made - the same endpoint, the same model names in the same order, the same request - so a pass here means the
+ * translation will work.
+ * → { ok, why }  why: '' (fine) | 'quota' | 'refused' | 'model' | 'net'
+ *   'refused' is the only answer that is about her key. A 404 is ours (a model name that has gone), and it must never
+ *   be told to her as a key Google would not accept.
+ */
+export async function checkKey(key) {
+  const k = String(key || '').trim();
+  if (!k) return { ok: false, why: 'empty' };
+  let last = '';
+  for (const model of MODELS) {
+    try {
+      const res = await within(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(k)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: 'ping' }] }], generationConfig: { temperature: 0 } }),
+        },
+        10000,
+      );
+      if (res.ok) return { ok: true, why: '' };
+      if (res.status === 429) return { ok: true, why: 'quota' }; // (a real key, busy this minute)
+      if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, why: 'refused' };
+      if (res.status === 404) {
+        last = 'model';
+        continue; // (this model name is not there for this key: try the next, as the translation does)
+      }
+      last = 'HTTP ' + res.status;
+      continue;
+    } catch (err) {
+      last = 'net';
+      continue;
+    }
+  }
+  return { ok: false, why: last === 'net' ? 'net' : last || 'net' };
+}
+
+/** Every request has a deadline: a connection that stalls has to end in a sentence, not in "Translating…" for ever. */
+async function within(url, opts, ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 /** Is this key one Google will take? One small call, asked when she saves it. → { ok, why } */
 export async function checkKey(key) {
   const k = String(key || '').trim();
