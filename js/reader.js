@@ -788,7 +788,8 @@ export class Reader {
       return;
     }
     if (this.finger && this.finger.s === s) return this.returnToFinger(side);
-    if (!this.finger && this.s > 0) this.finger = { s: this.s, side: this.side, spot: this.zoomed ? this.spot() : null };
+    // (a jump from the very first page keeps its finger too: back to page 1 is a place she was reading)
+    if (!this.finger) this.finger = { s: this.s, side: this.side, spot: this.zoomed ? this.spot() : null };
     this.jumpLanded = s;
     this.syncFinger();
     this.goToSpread(s, side);
