@@ -1,6 +1,7 @@
 // The panel: every book, one book, one of your shelves, the settings. What a book is made of is shown as swatches of the
 // real thing and as this very book's covers and spines.
 import { ICON, nameIt } from './icons.js';
+import { status as statusOf } from './arrange.js';
 import { sectionsOf } from './arrange.js';
 import { fromOf, pageOf, readTo } from './leaves.js';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';
@@ -22,6 +23,11 @@ const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n /
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true });
 const books = (n) => `${n} ${n === 1 ? 'book' : 'books'}`;
 const read = (m) => (m.pages ? Math.min(100, Math.round((100 * readTo(m)) / m.pages)) : 0);
+
+/** The four shelves, in a word: what the chip in each row says, and what tapping it goes on to. */
+const STATUS_SHORT = { reading: 'Reading', want: 'Want', read: 'Read', later: 'Later' };
+const STATUS_NEXT = { reading: 'want', want: 'read', read: 'later', later: 'reading' };
+const STATUS_LABEL = { reading: 'Currently reading', want: 'Want to read', read: 'Read', later: 'Save for later' };
 
 /** A bin that asks before it acts: ✓ does it, × doesn't. */
 const binRow = (act, name, sure) => `<div class="confirm" data-ask="${act}">
@@ -100,7 +106,8 @@ export class PanelUI {
          .map((m) => {
            const s = spineSize(app, m);
            const p = read(m);
-           return `<li><button type="button" data-id="${esc(m.id)}" class="${cur && cur.id === m.id ? 'here' : ''}"><span class="tick" aria-hidden="true">${ICON.check}</span><span class="sp" aria-hidden="true"><i class="cloth" data-kind="${bindingKind(m.look)}" style="--w:${s.w};--h:${s.h};--c:${m.look.cloth}"></i></span><span class="w"><b>${esc(m.title)}</b>${m.author ? `<small>${esc(m.author)}</small>` : ''}</span>${p ? `<span class="ring" style="--p:${p}" role="img" aria-label="${p} percent read"></span>` : ''}</button></li>`;
+           const st = statusOf(m);
+           return `<li><button type="button" data-id="${esc(m.id)}" class="${cur && cur.id === m.id ? 'here' : ''}"><span class="tick" aria-hidden="true">${ICON.check}</span><span class="sp" aria-hidden="true"><i class="cloth" data-kind="${bindingKind(m.look)}" style="--w:${s.w};--h:${s.h};--c:${m.look.cloth}"></i></span><span class="w"><b>${esc(m.title)}</b>${m.author ? `<small>${esc(m.author)}</small>` : ''}<span class="pg" role="img" aria-label="${p} percent read"><i style="--p:${p}%"></i></span></span>${p ? `<span class="ring" style="--p:${p}" role="img" aria-label="${p} percent read"></span>` : ''}</button><button type="button" class="st" data-st="${esc(m.id)}" aria-label="Status: ${esc(STATUS_LABEL[st])}. Tap to change.">${esc(STATUS_SHORT[st])}</button></li>`;
          })
          .join('')}</ul>`,
       `${field('f-books', 'Search your books')}<button type="button" class="ib" data-act="delete" aria-label="Delete the ticked books" title="Delete the ticked books" hidden>${ICON.trash}<b class="count"></b></button>
@@ -142,6 +149,19 @@ export class PanelUI {
       list.querySelectorAll('[data-id]').forEach((b) => b.parentElement.classList.toggle('picked', picked.has(b.dataset.id)));
       if (!picked.size) $('bulk-confirm').hidden = true;
     };
+    list.querySelectorAll('[data-st]').forEach((b) =>
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const m = metas.find((x) => x.id === b.dataset.st);
+        if (!m) return;
+        m.status = STATUS_NEXT[statusOf(m)];
+        try {
+          await store.putBook(m);
+        } catch {}
+        this.toast(`“${m.title}” is on ${STATUS_LABEL[m.status]}`, 2200);
+        this.openIndex();
+      }),
+    );
     act('select').addEventListener('click', () => {
       list.classList.toggle('selecting');
       picked.clear();

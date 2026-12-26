@@ -1371,6 +1371,42 @@ input[type='range']::-moz-range-thumb {
   font-size: 14px;
   color: var(--text2);
 }
+/* how far through a book she is: a bar under the title, in the list of every book */
+.rows.books .w .pg {
+  display: block;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--fill2);
+  overflow: hidden;
+}
+.rows.books .w .pg i {
+  display: block;
+  height: 100%;
+  width: var(--p, 0%);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 62%, transparent);
+}
+/* which shelf it is on: one tap moves it on to the next */
+.rows.books .st {
+  display: inline-block;
+  width: max-content;
+  max-width: 100%;
+  height: 24px;
+  min-height: 0;
+  margin: 2px 0 8px 10px;
+  padding: 0 10px;
+  border-radius: 999px;
+  line-height: 24px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text2);
+  background: var(--fill2);
+  white-space: nowrap;
+}
+.rows.books .st:active {
+  background: color-mix(in srgb, var(--fg) 18%, transparent);
+}
 .ring {
   width: 18px;
   height: 18px;

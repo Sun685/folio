@@ -71,15 +71,22 @@ const authorKey = (m) => {
 };
 
 // ------------------------------------------------------------------ status, colour, size, marks
-/** 'reading' | 'unread' | 'finished' */
+/** 'reading' | 'want' | 'read' | 'later' - hers if she set it, otherwise read off her place in the book. */
 export function status(m) {
+  if (m.status && STATUS_ORDER[m.status] != null) return m.status;
   const read = readTo(m);
-  if (!m.openedAt || read <= 1) return 'unread';
-  if (read >= (m.pages || 0) - 2) return 'finished';
+  if (!m.openedAt || read <= 1) return 'want';
+  if (read >= (m.pages || 0) - 2) return 'read';
   return 'reading';
 }
-const STATUS_ORDER = { reading: 0, unread: 1, finished: 2 };
-const STATUS_LABEL = { reading: 'Reading now', unread: 'Not started', finished: 'Finished' };
+
+/** How far through a book she is, 0-100, from her place in it. */
+export const percentRead = (m) => (m.pages ? Math.min(100, Math.round((100 * readTo(m)) / m.pages)) : 0);
+// The four shelves she asked for, in her order. A book's status is hers to set (meta.status); until she does, it is
+// read off her place in the book: never opened is one she wants to read, at the end is one she has read.
+export const STATUSES = ['reading', 'want', 'read', 'later'];
+const STATUS_ORDER = { reading: 0, want: 1, read: 2, later: 3 };
+const STATUS_LABEL = { reading: 'Currently reading', want: 'Want to read', read: 'Read', later: 'Save for later' };
 
 /** Spine colour as a sort key: around the colour wheel, greys and near-blacks/whites last by lightness. */
 function hueKey(hex) {
