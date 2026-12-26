@@ -2386,11 +2386,18 @@ body[data-mode='reading'] #empty {
   font-size: 13px;
   white-space: nowrap;
 }
+/* (a grid, not a flex row: in a flex row the text column could be squeezed to nothing and the sentence under the word
+   wrapped one word to a line down the left edge, which is what it did on a phone) */
+.mr.word {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  column-gap: 10px;
+  row-gap: 4px;
+}
 .mr.word .mt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
+  display: block;
+  min-width: 0;
 }
 .mr.word .w-word {
   font-weight: 600;
@@ -2405,15 +2412,19 @@ body[data-mode='reading'] #empty {
   padding: 1px 7px;
 }
 .mr.word .w-tr {
-  flex-basis: 100%;
+  display: block;
+  margin-top: 3px;
   font-size: 15px;
 }
 .mr.word .w-say {
-  flex-basis: 100%;
+  display: block;
+  margin-top: 6px;
   font-size: 13px;
+  line-height: 1.45;
   color: var(--text2);
   padding-left: 8px;
   border-left: 2px solid color-mix(in srgb, var(--fg) 25%, transparent);
+  overflow-wrap: anywhere;
 }
 
 /* what you wrote, at the head of the book's Notes tab */
