@@ -568,6 +568,13 @@ export class BookUI {
           slot.prepend(c);
           scrap(c, x, ink.aspect);
         };
+        // the words were kept with the stroke when the page's text was read (words.js: fillStrokeWords): use them, and
+        // do not depend on the text being in hand at this moment
+        const kept = x.strokes
+          .map((s) => s.t)
+          .filter(Boolean)
+          .join(' ')
+          .replace(/(\p{L})[-\u00ad¬] (?=\p{Ll})/gu, '$1');
         const snap = (t) => {
           const lines = (t && t.lines ? t.lines : []).filter((l) => over(l, x));
           if (!lines.length) return draw();
@@ -594,7 +601,17 @@ export class BookUI {
           slot.appendChild(q);
           tools.hidden = false;
         };
-        if (r.text) {
+        if (kept) {
+          x.text = kept;
+          const c = document.createElement('canvas');
+          slot.innerHTML = '<span class="ink-say">A passage marked by hand</span>';
+          slot.prepend(c);
+          scrap(c, x.snap ? { ...x, ...x.snap } : x, ink.aspect);
+          const q = document.createElement('blockquote');
+          q.innerHTML = `<mark>${esc(kept)}</mark>`;
+          slot.appendChild(q);
+          tools.hidden = false;
+        } else if (r.text) {
           const t = r.text.words(x.page, snap);
           if (t) snap(t);
           else draw();

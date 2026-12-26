@@ -107,8 +107,35 @@ export class Words {
     this.text.start(doc);
   }
 
+  /**
+   * A mark drawn by hand over a passage - a bracket round it with the pencil - keeps the words it covers, so the marks
+   * panel can say what was marked and on which page instead of showing a bare shape. The words are not in hand when the
+   * stroke is drawn (a page's text is read in the background), so they are filled in here, every time more text arrives,
+   * and once more when the ink is loaded.
+   */
+  fillStrokeWords() {
+    const ink = this.ink;
+    if (!ink || !this.text) return false;
+    let changed = false;
+    for (const [page, list] of ink.marks) {
+      const t = this.text.words(page);
+      if (!t) continue;
+      for (const s of list) {
+        if (s.t != null) continue;
+        const w = wordsUnder(t, s);
+        if (w) {
+          s.t = w;
+          changed = true;
+        }
+      }
+    }
+    if (changed && ink.saveNow) ink.saveNow();
+    return changed;
+  }
+
   /** More of it has been read. */
   textRead() {
+    this.fillStrokeWords();
     if (this.search) this.lookFor(this.search.q, true);
     if (this.text.ready && !(this.meta.nums && this.meta.nums.v === NUMS)) this.readNumbers();
     this.app.ui.onText();
