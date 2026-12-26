@@ -8,7 +8,7 @@ import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
 import { SPINES } from './stamping.js';
 import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.js';
-import { geminiKey, setGeminiKey } from './translate.js';
+import { geminiKey, setGeminiKey, checkKey } from './translate.js';
 import { forgetLookedUp, countedLookedUp } from './dictionary.js';
 import { voiceTotals } from './store.js';
 import { packInstalled, installPack, removePack, packAbout, PACK_URL, PACK_NOTICE } from './pack.js';
@@ -294,12 +294,38 @@ export class PanelUI {
       keyField.placeholder = k ? 'Paste a new key to replace it' : 'Google AI Studio key';
     };
     showKey();
-    body.querySelector('#st-key-save').addEventListener('click', () => {
+    body.querySelector('#st-key-save').addEventListener('click', async () => {
       const v = keyField.value.trim();
       if (!v) return app.ui.toast('Paste the key first', 2400);
-      setGeminiKey(v);
-      showKey();
-      app.ui.toast('Key saved on this device', 2600);
+      const btn = body.querySelector('#st-key-save');
+      btn.disabled = true;
+      const was = btn.textContent;
+      btn.textContent = 'Checking…';
+      keyState.textContent = 'Asking Google whether it will take this key…';
+      const seen = await checkKey(v);
+      btn.disabled = false;
+      btn.textContent = was;
+      // One key that works is enough, so the key is only kept when Google takes it (or when it could not be asked and
+      // the honest thing is to keep it and say so). A refused key is said out loud here, not discovered later.
+      if (seen.ok) {
+        setGeminiKey(v);
+        showKey();
+        keyState.textContent = seen.why === 'quota' ? 'The key works, but it is over its limit right now: translations use the free service until it resets.' : 'The key works: translations come from Gemini.';
+        app.ui.toast(seen.why === 'quota' ? 'Key saved (over its limit just now)' : 'Key works and is saved', 3200);
+        return;
+      }
+      if (seen.why === 'no answer') {
+        setGeminiKey(v);
+        showKey();
+        keyState.textContent = 'Could not ask Google just now (no answer). The key is saved; it will be used on the next translation.';
+        app.ui.toast('Key saved; not checked (no answer)', 3200);
+        return;
+      }
+      keyState.textContent =
+        seen.why === 'refused'
+          ? 'Google refused this key. Nothing was saved: copy the whole key from Google AI Studio and paste it again.'
+          : `Google did not accept this key (${seen.why}). Nothing was saved.`;
+      app.ui.toast('That key was refused, so it was not saved', 3600);
     });
     keyClear.addEventListener('click', () => {
       setGeminiKey('');

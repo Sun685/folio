@@ -4,7 +4,7 @@
 import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
-import { looksArabic, LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor, cachedSpan, guessLang } from './translate.js';
+import { looksArabic, LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor, cachedSpan, guessLang, route, geminiKey } from './translate.js';
 import { lookUp, loadDictionary, pickedWord, dictionaryLoaded, lookedUp, keepLookUp } from './dictionary.js';
 import { packLookUp, packInstalled } from './pack.js';
 
@@ -182,7 +182,8 @@ export class ExtraUI {
   async prefetchPage() {
     const r = this.app.reader;
     if (!r.isOpen || !navigator.onLine || document.hidden || !r.meta) return;
-    if (this.bulkBusy) return; // (the whole book is going through: it covers this page too)
+    // (while the whole book is going through, the page in front of her is still done first: the run walks from page 1
+    // and may be hundreds of pages behind her. It skips whatever is already kept, so nothing is asked twice.)
     if (this.langOf !== r.meta.id) {
       this.bookLang(); // (work out what it is written in first; the next tick picks it up)
       return;
@@ -273,7 +274,7 @@ export class ExtraUI {
         if (text) {
           const paragraphs = blocks(text, 420).slice(0, 24);
           if (paragraphs.length) {
-            const pairs = await translateParagraphs(paragraphs, to, { gap: 140 });
+            const pairs = await translateParagraphs(paragraphs, to, { gap: 320 }); // (a slower walk leaves the service room for hers)
             if (pairs.length) {
               await store.putPageTranslation({ key, bookId: r.meta.id, page, to, at: Date.now(), pairs }).catch(() => {});
               kept++;
@@ -490,7 +491,7 @@ export class ExtraUI {
   /** A word the dictionary does not have, asked of the translator once. -> the Arabic, or ''. */
   async askForWord(word) {
     try {
-      const out = (await onlineTranslate(word, 'ar')) || '';
+      const out = (await onlineTranslate(word, 'ar', { mine: true })) || '';
       const clean = out.trim().replace(/^[\u201c\u201d"']+|[\u201c\u201d"']+$/g, '');
       if (!clean || clean.length > 60) return '';
       return clean;
@@ -602,6 +603,17 @@ export class ExtraUI {
     }
   }
 
+  /** Which route answered, when she has a key: Gemini with hers, or the free service and why it was not hers. */
+  routeNote() {
+    const key = geminiKey();
+    if (!key) return '';
+    if (route.which === 'gemini') return 'From Gemini, with your key.';
+    if (route.why === 'key') return 'Your key was refused, so this came from the free service. Save it again in Settings to test it.';
+    if (route.why === 'quota') return 'Your key is over its limit just now, so this came from the free service.';
+    if (route.which) return 'Your key was not used, so this came from the free service.';
+    return '';
+  }
+
   sayTranslate(msg) {
     const el = $('tr-state');
     if (!el) return;
@@ -681,17 +693,27 @@ export class ExtraUI {
     out.hidden = true;
     foot.hidden = true;
     try {
-      const r = await onlineTranslate(this.trText, to);
+      const r = await onlineTranslate(this.trText, to, { mine: true });
       if (asked !== this.trText) return;
       remember(asked, to, r);
       out.textContent = r;
       out.dir = to === 'ar' ? 'rtl' : 'auto';
       out.hidden = false;
       foot.hidden = false;
+      this.sayTranslate(this.routeNote());
       this.placeTranslate();
     } catch (err) {
       if (asked !== this.trText) return;
-      this.sayTranslate('The translation did not come through. Try again, or send the passage to Translate below.');
+      // Say which part failed: her key, its limit, or the free service. Otherwise a refused key looks like a broken app
+      // and the answer is to make another key, which is what she has been doing.
+      const why = route.why;
+      this.sayTranslate(
+        why === 'key'
+          ? 'Google refused your key, and the free service did not answer. Check the key in Settings: it will be tested when you save it.'
+          : why === 'quota'
+            ? 'Your key is over its limit just now, and the free service did not answer either. Try again in a minute.'
+            : 'The translation did not come through: no answer from the service. Try again, or send the passage to Translate below.',
+      );
       this.syncTranslate();
       $('tr-fallback').classList.add('urgent'); // (the way out has to be visible when the way here failed)
       this.placeTranslate();

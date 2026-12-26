@@ -125,6 +125,48 @@ const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
 // requests before every single block, which is the difference between a page in ten seconds and a page in a minute.
 let refusedKey = '';
 
+// What answered the last translation, and when nothing did, why not: the sheet says it in one line instead of leaving
+// her to guess whether her key was used. which: 'gemini' | 'google' | 'mymemory' | '' ; why: 'key' | 'quota' | 'model' | 'net'
+export const route = { which: '', why: '', at: 0 };
+
+// A translation she started herself goes first. The whole-book run waits while one of these is in flight.
+let mine = 0;
+export const foreground = () => mine > 0;
+
+/** Every request has a deadline: a connection that stalls has to end in a sentence, not in "Translating…" for ever. */
+async function within(url, opts, ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Is this key one Google will take? One small call, asked when she saves it. → { ok, why } */
+export async function checkKey(key) {
+  const k = String(key || '').trim();
+  if (!k) return { ok: false, why: 'empty' };
+  try {
+    const res = await within(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(k)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: 'ping' }] }], generationConfig: { maxOutputTokens: 1, temperature: 0 } }),
+      },
+      20000,
+    );
+    if (res.ok) return { ok: true, why: '' };
+    if (res.status === 429) return { ok: true, why: 'quota' }; // (a real key, busy this minute)
+    if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, why: 'refused' };
+    return { ok: false, why: 'HTTP ' + res.status };
+  } catch {
+    return { ok: false, why: 'no answer' };
+  }
+}
+
 /** A translation through her key. → the words, or null when there is no key or Google says no. */
 async function geminiTranslate(text, to) {
   const key = geminiKey();
@@ -133,16 +175,28 @@ async function geminiTranslate(text, to) {
   const ask = `Translate into ${lang ? lang.name : to}. Reply with the translation alone: no notes, no quotation marks.\n\n${text}`;
   for (const model of MODELS) {
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: ask }] }], generationConfig: { temperature: 0 } }),
-      });
+      const res = await within(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: ask }] }], generationConfig: { temperature: 0 } }),
+        },
+        10000,
+      );
       if (res.status === 400 || res.status === 401 || res.status === 403) {
         refusedKey = key; // (the key itself is not accepted: the free service from here on)
+        route.why = 'key';
         return null;
       }
-      if (!res.ok) continue;
+      if (res.status === 429) {
+        route.why = 'quota'; // (a real key, over its limit just now)
+        continue;
+      }
+      if (!res.ok) {
+        if (res.status === 404) route.why = 'model';
+        continue;
+      }
       const body = await res.json();
       const parts = (body.candidates && body.candidates[0] && body.candidates[0].content && body.candidates[0].content.parts) || [];
       const out = parts.map((p) => p.text || '').join('').trim();
@@ -156,27 +210,53 @@ async function geminiTranslate(text, to) {
  * A translation from a public service, for a device with a connection and no Translate. No key, no account: the passage
  * goes to Google's public translation endpoint (the one the web widget uses), and to MyMemory if that is out of reach.
  */
-export async function onlineTranslate(text, to = 'ar') {
+export async function onlineTranslate(text, to = 'ar', { mine: hers = false } = {}) {
   const q = text.slice(0, 4800);
-  const mine = await geminiTranslate(q, to);
-  if (mine) return mine;
+  if (hers) mine++;
+  route.which = '';
+  // (a key already refused this session is not asked again: say so, rather than "the service did not answer")
+  const k = geminiKey();
+  route.why = k && k === refusedKey ? 'key' : '';
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(to)}&dt=t&q=${encodeURIComponent(q)}`;
-    const res = await fetch(url, { mode: 'cors' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const body = await res.json();
-    const out = (body[0] || []).map((part) => part[0]).join('');
-    if (!out) throw new Error('empty');
-    return out;
-  } catch (first) {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=auto|${encodeURIComponent(to)}`;
-    const res = await fetch(url, { mode: 'cors' });
-    if (!res.ok) throw first;
-    const body = await res.json();
-    const out = body && body.responseData && body.responseData.translatedText;
-    // (the service answers 200 with its complaint in the text: that is no translation, and it must not be kept)
-    if (!out || /INVALID SOURCE LANGUAGE|INVALID LANGUAGE PAIR|MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) throw first;
-    return out;
+    const own = await geminiTranslate(q, to);
+    if (own) {
+      route.which = 'gemini';
+      route.why = '';
+      return own;
+    }
+    const failedKey = route.why;
+    try {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(to)}&dt=t&q=${encodeURIComponent(q)}`;
+      const res = await within(url, { mode: 'cors' }, 6000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const body = await res.json();
+      const out = (body[0] || []).map((part) => part[0]).join('');
+      if (!out) throw new Error('empty');
+      route.which = 'google';
+      route.why = failedKey || '';
+      return out;
+    } catch (first) {
+      // MyMemory needs to be told what language the words are in: 'auto' is refused outright (it answers 200 with its
+      // complaint in the text). The words themselves say which language they are.
+      let sl = guessLang(q) || 'en';
+      if (sl === to) sl = 'en';
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=${encodeURIComponent(sl)}|${encodeURIComponent(to)}`;
+      const res = await within(url, { mode: 'cors' }, 6000);
+      if (!res.ok) throw first;
+      const body = await res.json();
+      const out = body && body.responseData && body.responseData.translatedText;
+      // (the service answers 200 with its complaint in the text: that is no translation, and it must not be kept)
+      if (!out || /INVALID SOURCE LANGUAGE|INVALID LANGUAGE PAIR|MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) throw first;
+      route.which = 'mymemory';
+      route.why = failedKey || '';
+      return out;
+    }
+  } catch (err) {
+    route.which = '';
+    if (!route.why) route.why = 'net';
+    throw err;
+  } finally {
+    if (hers) mine--;
   }
 }
 
@@ -185,11 +265,16 @@ export async function onlineTranslate(text, to = 'ar') {
  * hammer when the service says no. Nothing is retried forever, and a page that fails is left for later.
  * → [{ q, r }] for the paragraphs that came back
  */
-export async function translateParagraphs(paragraphs, to, { onEach = null, gap = 420, stop = null } = {}) {
+export async function translateParagraphs(paragraphs, to, { onEach = null, gap = 420, stop = null, yieldTo = true } = {}) {
   const out = [];
   for (const q of paragraphs) {
     if (stop && stop()) break; // (she has turned the page: what is done is kept, the rest waits for next time)
     if (!q || !q.trim()) continue;
+    // A passage she has just asked for goes first: the book waits while one of hers is in flight (never for ever).
+    if (yieldTo) {
+      const until = Date.now() + 30000;
+      while (mine > 0 && Date.now() < until && !(stop && stop())) await new Promise((ok) => setTimeout(ok, 120));
+    }
     let r = remembered(q, to);
     if (!r) {
       for (let attempt = 0; attempt < 3 && !r; attempt++) {
