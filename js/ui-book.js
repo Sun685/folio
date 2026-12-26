@@ -703,11 +703,12 @@ function gap(x, n) {
 /** The piece of the page a mark lies on, with her ink on it, cut out at a size worth sending. */
 async function cutOut(note, reader, width) {
   const { canvas } = await pagePicture(reader, note.page, { width });
+  const box = note.snap || note; // (a drawing round a passage is cut to the passage it covers)
   const pad = 0.02;
-  const x0 = Math.max(0, note.x0 - pad);
-  const x1 = Math.min(1, note.x1 + pad);
-  const y0 = Math.max(0, note.y0 - pad);
-  const y1 = Math.min(1, note.y1 + pad);
+  const x0 = Math.max(0, box.x0 - pad);
+  const x1 = Math.min(1, box.x1 + pad);
+  const y0 = Math.max(0, box.y0 - pad);
+  const y1 = Math.min(1, box.y1 + pad);
   const sx = Math.round(x0 * canvas.width);
   const sy = Math.round(y0 * canvas.height);
   const sw = Math.max(1, Math.round((x1 - x0) * canvas.width));
