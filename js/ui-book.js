@@ -9,7 +9,13 @@ import { firstInside, pageOf } from './leaves.js';
 import { notesOn } from './textmarks.js';
 import { $, esc, field, typing } from './ui-common.js';
 import { wordsUnder } from './words.js';
+
+const mmss = (ms) => {
+  const secs = Math.max(0, Math.round((ms || 0) / 1000));
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+};
 import { zip } from './zip.js';
+import * as voice from './voice.js';
 
 const AT_ONCE = 120; // rows of finds laid out at a time
 
@@ -289,6 +295,8 @@ export class BookUI {
     };
     const rows = [];
     for (const s of meta.bookmarks || []) rows.push({ page: pageOf(r.d.from, meta.pages, s), flag: s });
+    const voices = await store.voicesFor(meta.id).catch(() => []);
+    for (const v of voices) rows.push({ page: v.page || 1, voice: v, y: v.v ?? 0.5, voiceTitle: this.voiceTitle(v) });
     for (const page of ink.pagesWithMarks()) for (const g of notesOn(ink.marks.get(page), ink.aspect)) rows.push({ page, ...g });
     rows.sort((a, b) => (meta.rtl ? b.page - a.page : a.page - b.page) || (a.flag != null ? -1 : a.y ?? 0) - (b.flag != null ? -1 : b.y ?? 0));
     const written = await this.writtenRows(meta.id);
@@ -308,7 +316,16 @@ export class BookUI {
       </div>
       <ul class="rows notes">${rows
         .map((x, i) =>
-          x.flag != null
+          x.voice
+            ? `<li class="mark-li"><div class="mr voice" data-page="${x.page}" data-voice="${i}">
+                <input type="checkbox" class="tick" data-tick="${i}" aria-label="Choose this one" hidden>
+                <button type="button" class="ib voice-play" data-play="${i}" aria-label="Play this recording">${ICON.play}</button>
+                <span class="voice-ms">${mmss(x.voice.ms)}</span>
+                <span class="mt"><span class="voice-name" dir="auto">${esc(x.voiceTitle || 'Recording')}</span></span>
+                <button type="button" class="ib share" data-share-voice="${i}" aria-label="Send this recording to another app">${ICON.share}</button>
+                <button type="button" class="n go" data-page="${x.page}" aria-label="Go to page ${esc(r.pageName(x.page))}">${esc(r.pageName(x.page))}</button>
+              </div></li>`
+            : x.flag != null
             ? `<li class="flag"><i></i><input data-flag="${x.flag}" value="${esc((meta.flagNames || {})[x.flag] || '')}" placeholder="${esc(chapter(x.page) || 'Bookmark')}" aria-label="The bookmark's name" autocomplete="off" enterkeyhint="done"><button type="button" class="n" data-page="${x.page}" aria-label="Go to page ${esc(r.pageName(x.page))}">${esc(r.pageName(x.page))}</button></li>`
             : `<li class="mark-li"><div class="mr${x.color ? '' : ' ink'}" data-page="${x.page}" data-note="${i}"${x.color ? ` style="--c:rgb(${x.color.join(',')})"` : ''}>
                 ${x.color ? '<span class="w lit" aria-hidden="true"></span>' : '<span class="w ink" aria-hidden="true"></span>'}
@@ -362,6 +379,16 @@ export class BookUI {
     box.addEventListener(
       'click',
       (this.markActions ??= (e) => {
+        const pl = e.target.closest('[data-play]');
+        const sv = e.target.closest('[data-share-voice]');
+        if (pl || sv) {
+          e.stopPropagation();
+          const x = (this.markRows || [])[+(pl ? pl.dataset.play : sv.dataset.shareVoice)];
+          if (!x || !x.voice) return;
+          if (pl) this.playVoiceRow(x, pl);
+          else this.shareVoiceRow(x);
+          return;
+        }
         const sh = e.target.closest('[data-share]');
         const at = e.target.closest('[data-attach]');
         // ticking, or a tap while choosing: the row is a choice then, not a way to the page
@@ -594,6 +621,15 @@ export class BookUI {
       n++;
       const where = r.pageName(x.page);
       md.push(`## Page ${where}`, '', `#page-${String(where).replace(/\s+/g, '-')}`, '');
+      if (x.voice) {
+        // a recording goes in the zip beside the pictures, with a line pointing at it
+        const out = await voice.portable(x.voice.blob).catch(() => ({ blob: x.voice.blob, type: x.voice.mime || 'audio/mp4', ext: 'm4a' }));
+        const name = `${slug}-${String(n).padStart(2, '0')}-page-${String(where).replace(/[^\w\u0600-\u06ff-]/g, '')}.${out.ext}`;
+        files.push({ name: `attachments/${name}`, blob: out.blob });
+        md.push(`[Recording — page ${where} (${mmss(x.voice.ms)})](attachments/${name})`, '');
+        md.push('---', '');
+        continue;
+      }
       let cv = null;
       try {
         cv = await cutOut(x, r, 1200);
@@ -640,6 +676,58 @@ export class BookUI {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     this.toast(`Saved: ${base}.zip (${files.length} files)`, 3800);
+  }
+
+  /** A recording plays where it is listed, one at a time. */
+  playVoiceRow(x, btn) {
+    if (!this.markAudio) {
+      this.markAudio = new Audio();
+      this.markAudio.addEventListener('ended', () => {
+        for (const b of document.querySelectorAll('[data-play]')) b.innerHTML = ICON.play;
+      });
+    }
+    if (btn.dataset.on === '1') {
+      this.markAudio.pause();
+      btn.dataset.on = '';
+      btn.innerHTML = ICON.play;
+      return;
+    }
+    for (const b of document.querySelectorAll('[data-play]')) {
+      b.dataset.on = '';
+      b.innerHTML = ICON.play;
+    }
+    if (!x.voiceUrl) x.voiceUrl = URL.createObjectURL(x.voice.blob);
+    this.markAudio.src = x.voiceUrl;
+    this.markAudio.play().catch(() => {});
+    btn.dataset.on = '1';
+    btn.innerHTML = ICON.stop;
+  }
+
+  /** The recording, out to another app, as the audio file it is. */
+  async shareVoiceRow(x) {
+    const v = x.voice;
+    if (!v || !v.blob) return;
+    const out = await voice.portable(v.blob).catch(() => ({ blob: v.blob, type: v.mime || 'audio/mp4', ext: 'm4a' }));
+    const title = (this.app.reader.meta && this.app.reader.meta.title) || 'Folio';
+    const name = `${x.voiceTitle || title}.${out.ext}`.replace(/[\\/:*?"<>|]/g, '-');
+    const file = new File([out.blob], name, { type: out.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    this.toast('Saved: ' + name, 3200);
   }
 
   /** Her own words about a mark: the nearest note on that page, and only if it is near enough to belong to it. */
@@ -729,7 +817,9 @@ function scrap(cv, note, aspect) {
   const w = Math.min(1, note.x1 + pad) - x0;
   const h = Math.min(1, note.y1 + pad * aspect) - y0;
   // (as large as on the page, but no larger than the row)
-  const page = Math.min(560, 284 / w, 110 / (h / aspect));
+  // (the row's width, and no taller than the row: h is a share of the page's height, so the page's own width at
+  //  that height is h * page / aspect - which is what this solves for, the other way up it squashed the crop flat)
+  const page = Math.min(560, 284 / w, (110 * aspect) / h);
   const W = page * dpr;
   cv.width = Math.max(1, Math.round(w * W));
   cv.height = Math.max(1, Math.round((h * W) / aspect));
