@@ -1037,7 +1037,12 @@ class App {
       this.saveNow();
       const file = await makeBackup(this.metas, (i, n, title) => this.ui.toast(title || 'Backup', 60000, (i + 0.5) / n));
       this.ui.hideToast();
-      if (await this.giveFile(file, 'Folio')) this.ui.toast(`${this.metas.length} ${this.metas.length === 1 ? 'book' : 'books'} saved`, 3000);
+      if (await this.giveFile(file, 'Folio')) {
+        try {
+          localStorage.setItem('folio.lastBackup', new Date().toISOString());
+        } catch {}
+        this.ui.toast(`${this.metas.length} ${this.metas.length === 1 ? 'book' : 'books'} saved`, 3000);
+      }
     } catch (err) {
       console.error('backup', err);
       this.ui.toast('The backup failed: ' + (err.message || err), 7000);

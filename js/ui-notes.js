@@ -408,19 +408,25 @@ export class NotesUI {
         continue;
       }
       const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      await store.putVoice({
-        id,
-        bookId: note.bookId,
-        page: v.page ?? note.page,
-        quote: note.quote || '',
-        u: note.u,
-        v: note.v,
-        ms: v.ms,
-        mime: v.mime,
-        bytes: v.bytes,
-        madeAt: now,
-        blob: v.blob,
-      });
+      try {
+        await store.putVoice({
+          id,
+          bookId: note.bookId,
+          page: v.page ?? note.page,
+          quote: note.quote || '',
+          u: note.u,
+          v: note.v,
+          ms: v.ms,
+          mime: v.mime,
+          bytes: v.bytes,
+          madeAt: now,
+          blob: v.blob,
+        });
+      } catch (err) {
+        // (no room left: say it, rather than lose the recording quietly)
+        this.toast('No room left on this device: that recording could not be saved.', 7000);
+        continue;
+      }
       ids.push(id);
     }
     for (const id of this.voiceGone || []) await store.deleteVoice(id).catch(() => {});
@@ -434,7 +440,13 @@ export class NotesUI {
     this.voices = [];
     this.voiceGone = [];
     this.renderVoices();
-    await store.putNote(note);
+    try {
+      await store.putNote(note);
+    } catch (err) {
+      // (no room left: say it, rather than let the note go quietly)
+      this.toast('No room left on this device: the note could not be saved. Back up, then make space.', 7000);
+      return;
+    }
     this.closeNote();
     this.forgetNotes();
     this.afterNotesChanged(note.page);

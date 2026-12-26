@@ -17,6 +17,7 @@ export async function makeBackup(metas, step = () => {}) {
   const books = [];
   const marks = {};
   const written = {};
+  const said = {}; // the recordings: a thought spoken is not in the notes, and used to be lost on a restore
   const names = new Set();
   for (const m of metas) {
     const kept = await store.getMade(m.id);
@@ -41,6 +42,19 @@ export async function makeBackup(metas, step = () => {}) {
     if (its.size) marks[m.id] = [...its];
     const notes = await store.notesFor(m.id).catch(() => []);
     if (notes.length) written[m.id] = notes;
+    const voices = await store.voicesFor(m.id).catch(() => []);
+    if (voices.length) {
+      const list = [];
+      for (const v of voices) {
+        if (!v || !v.id || !v.blob) continue;
+        const ext = /mp4|m4a|aac/.test(v.mime || '') ? 'm4a' : /wav/.test(v.mime || '') ? 'wav' : /ogg/.test(v.mime || '') ? 'ogg' : 'webm';
+        const file = `voices/${v.id}.${ext}`;
+        files.push({ name: file, blob: v.blob, title: m.title });
+        const { blob, ...rest } = v;
+        list.push({ ...rest, file });
+      }
+      if (list.length) said[m.id] = list;
+    }
   }
   const settings = {};
   for (let i = 0; i < localStorage.length; i++) {
@@ -48,7 +62,7 @@ export async function makeBackup(metas, step = () => {}) {
     if (k.startsWith('folio.') && !NOT_KEPT.test(k)) settings[k] = localStorage.getItem(k);
   }
   const made = new Date();
-  const json = new Blob([JSON.stringify({ folio: VERSION, made: made.toISOString(), books, marks, notes: written, shelves: loadShelves(), settings })], { type: 'application/json' });
+  const json = new Blob([JSON.stringify({ folio: VERSION, made: made.toISOString(), books, marks, notes: written, voices: said, shelves: loadShelves(), settings })], { type: 'application/json' });
   const out = await zip([{ name: 'library.json', blob: json }, ...files], (i) => step(i, files.length + 1, i ? files[i - 1].title : ''));
   const day = [made.getFullYear(), made.getMonth() + 1, made.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
   return new File([out], `Folio ${day}.zip`, { type: 'application/zip' });
@@ -92,6 +106,7 @@ export async function restoreBackup({ parts, lib }, metas, step = () => {}) {
   const ids = new Set(metas.map((m) => m.id));
   // (a note that is already here, by its id, is not written twice)
   const taken = new Set((await store.allNotes().catch(() => [])).map((n) => n.id));
+  const heard = new Set(); // (the recordings already here, by id: never written twice)
   let i = 0;
   for (const { file, made, ...was } of lib.books) {
     step(i++, lib.books.length, was.title);
@@ -100,6 +115,7 @@ export async function restoreBackup({ parts, lib }, metas, step = () => {}) {
     if (mine) {
       if (await join(mine, was, marks, { pdf: parts.get(file), map: made && parts.get(made.map) })) res.marked.push(mine.id);
       await bringNotes((lib.notes || {})[was.id], mine.id, taken);
+      await bringVoices((lib.voices || {})[was.id], mine.id, parts, heard);
       res.joined++;
       continue;
     }
@@ -117,6 +133,7 @@ export async function restoreBackup({ parts, lib }, metas, step = () => {}) {
     await store.addBook(meta, new Blob([await pdf.arrayBuffer()], { type: 'application/pdf' }), cover && new Blob([await cover.arrayBuffer()], { type: 'image/jpeg' }), await madeOf(made, parts));
     for (const [page, strokes] of marks) await store.putMarks(meta.id, page, strokes);
     await bringNotes((lib.notes || {})[was.id], meta.id, taken);
+    await bringVoices((lib.voices || {})[was.id], meta.id, parts, heard);
     if (meta.fingerprint) here.set(meta.fingerprint, meta);
     res.added.push(meta);
   }
@@ -136,6 +153,21 @@ async function bringNotes(list, bookId, taken) {
     if (taken.has(note.id)) continue;
     taken.add(note.id);
     await store.putNote({ ...note, bookId });
+    n++;
+  }
+  return n;
+}
+
+/** The recordings a backup carries for one book, into this device's store (same recording, same id: not twice). */
+async function bringVoices(list, bookId, parts, taken) {
+  if (!list || !list.length) return 0;
+  let n = 0;
+  for (const v of list) {
+    if (!v || !v.id || taken.has(v.id)) continue;
+    const part = v.file && parts.get(v.file);
+    if (!part) continue;
+    taken.add(v.id);
+    await store.putVoice({ ...v, bookId, blob: new Blob([await part.arrayBuffer()], { type: v.mime || 'audio/mp4' }) });
     n++;
   }
   return n;

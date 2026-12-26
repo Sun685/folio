@@ -263,7 +263,7 @@ export class PanelUI {
            <p class="quiet">The key is stored on this device only: not in your books, not in a backup, and it never leaves the device except in the call to Google that asks for the translation. With a key, translations come from Gemini; without one - or if Google refuses the call - they come from the free service instead. Replace the key by pasting a new one and saving.</p>
          </section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div>
-         <div class="line"><span>Voice notes</span><span class="quiet" id="st-voice">none</span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
+         <div class="line"><span>Voice notes</span><span class="quiet" id="st-voice">none</span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-when"></p><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
        </div>
        <div data-pane="help">${HOW}</div>`,
     );
@@ -379,6 +379,19 @@ export class PanelUI {
         }
         // (the one thing that has to be said: the browser may clear it all unless the app is on the Home Screen)
         body.querySelector('#st-keep').hidden = kept !== false;
+        // when the last backup was, in words, so she knows how much is at risk
+        const when = body.querySelector('#st-when');
+        let last = 0;
+        try {
+          last = Date.parse(localStorage.getItem('folio.lastBackup') || '') || 0;
+        } catch {}
+        const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+        when.textContent = !last
+          ? 'Never backed up: everything you have marked and recorded lives in this browser only.'
+          : days === 0
+          ? 'Last backup: today.'
+          : `Last backup: ${days} day${days === 1 ? '' : 's'} ago.`;
+        when.style.color = !last || days >= 14 ? 'var(--fg)' : '';
       })
       .catch(() => {});
   }
