@@ -2315,9 +2315,40 @@ body[data-mode='reading'] #empty {
   margin-top: 10px;
   flex-wrap: wrap;
 }
-#note-audio {
-  width: 100%;
+/* the recordings of a note: one row each, as a notes app keeps them */
+.note-voices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-top: 10px;
+}
+.note-voices[hidden] {
+  display: none;
+}
+.voice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.voice-row .ib {
+  flex: none;
+}
+.voice-row .voice-ms {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+  font-size: 0.86em;
+  min-width: 2.6em;
+}
+.voice-row .voice-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9em;
 }
 .note-voice-name {
   margin: 8px 0 0;

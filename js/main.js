@@ -951,18 +951,24 @@ class App {
       let vi = 0;
       const named = notes.map((n) => {
         const pageName = open ? this.reader.pageName(n.page) : String(n.page);
-        const v = n.voiceId ? byId.get(n.voiceId) : null;
-        if (!v) return { ...n, pageName };
-        vi++;
-        const ext = voiceKindOf(v.mime).ext;
-        // the name carries the book and the page without her typing one: what she would have had to label by hand
-        const k = (pageCount.get(n.page) || 0) + 1;
-        pageCount.set(n.page, k);
-        const base = `${meta.title || 'Folio'} - page ${pageName}`.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80);
-        const file = `${base}${k > 1 ? ` (${k})` : ''}.${ext}`;
-        files.push({ name: file, blob: v.blob, ms: v.ms, page: n.page, quote: n.quote || '' });
-        const said = `[Voice note: ${file}, ${clock(v.ms)}]`;
-        return { ...n, pageName, text: n.text ? `${n.text}\n${said}` : said };
+        const vids = n.voiceIds || (n.voiceId ? [n.voiceId] : []);
+        const vs = vids.map((id) => byId.get(id)).filter(Boolean);
+        if (!vs.length) return { ...n, pageName };
+        // every recording goes beside the PDF under its own name, and the notes page names each one
+        const said = [];
+        for (const v of vs) {
+          vi++;
+          const ext = voiceKindOf(v.mime).ext;
+          // the name carries the book and the page without her typing one: what she would have had to label by hand
+          const k = (pageCount.get(n.page) || 0) + 1;
+          pageCount.set(n.page, k);
+          const base = `${meta.title || 'Folio'} - page ${pageName}`.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80);
+          const file = `${base}${k > 1 ? ` (${k})` : ''}.${ext}`;
+          files.push({ name: file, blob: v.blob, ms: v.ms, page: n.page, quote: n.quote || '' });
+          said.push(`[Voice note: ${file}, ${clock(v.ms)}]`);
+        }
+        const all = said.join('\n');
+        return { ...n, pageName, text: n.text ? `${n.text}\n${all}` : all };
       });
       const { blob, name, count, notePages, noteAnnots } = await exportAnnotated(meta, named);
       const said = [
