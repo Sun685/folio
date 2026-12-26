@@ -1281,11 +1281,9 @@ class App {
     //  fit, on the next frame after the last event, is what a rotation needs)
     let resizing = 0;
     window.addEventListener('resize', () => {
-      if (resizing) return;
-      resizing = requestAnimationFrame(() => {
-        resizing = 0;
-        this.resize();
-      });
+      // (a rotation arrives as a burst of resize events; one fit, once the burst has stopped, is what it needs)
+      clearTimeout(resizing);
+      resizing = setTimeout(() => this.resize(), 60);
     });
     // moved to another screen: the same size, but other pixels
     const watch = () =>
