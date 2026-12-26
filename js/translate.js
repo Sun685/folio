@@ -14,6 +14,22 @@ export const LANGS = [
 export const canHandOff = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
 /**
+ * Is this book written in Arabic? Counted over the letters of a few pages: an Arabic book is nearly all Arabic
+ * letters, and a book about Arabic that is written in English is not. Below half, it is not an Arabic book.
+ */
+export function looksArabic(text) {
+  const s = String(text || '');
+  let arabic = 0;
+  let letters = 0;
+  for (const ch of s) {
+    if (!/\p{L}/u.test(ch)) continue;
+    letters++;
+    if (/[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]/.test(ch)) arabic++;
+  }
+  return letters >= 40 && arabic / letters >= 0.5;
+}
+
+/**
  * Hand the passage to the system: the share sheet opens over the page, and Translate is one of its actions. The system
  * translates on the device, so it works in airplane mode once both language packs are downloaded.
  * → 'shared' | 'turned-down' | 'unavailable'

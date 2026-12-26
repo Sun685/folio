@@ -4,7 +4,7 @@
 import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
-import { LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor, cachedSpan } from './translate.js';
+import { looksArabic, LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor, cachedSpan } from './translate.js';
 import { lookUp, loadDictionary, pickedWord, dictionaryLoaded, lookedUp, keepLookUp } from './dictionary.js';
 import { packLookUp, packInstalled } from './pack.js';
 
@@ -58,8 +58,11 @@ export class ExtraUI {
 
   syncExtrasMenu() {
     const r = this.app.reader;
-    $('menu-translate').disabled = !r.isOpen;
-    $('menu-translate-book').disabled = !r.isOpen;
+    const ar = r.isOpen && this.langOf === (r.meta && r.meta.id) && this.lang === 'ar';
+    $('menu-translate').disabled = !r.isOpen || ar;
+    $('menu-translate-book').disabled = !r.isOpen || ar;
+    $('menu-translate').title = ar ? 'This book is in Arabic: nothing to translate' : '';
+    $('menu-translate-book').title = ar ? 'This book is in Arabic: nothing to translate' : '';
     $('menu-shot').disabled = !r.isOpen;
     $('menu-share').disabled = !r.isOpen;
     $('menu-note').disabled = !r.isOpen;
@@ -128,11 +131,53 @@ export class ExtraUI {
     setInterval(() => this.prefetchPage(), 1600);
   }
 
+  /** What this book is written in, worked out once from its first pages and remembered on this device. */
+  async bookLang() {
+    const r = this.app.reader;
+    if (!r.isOpen || !r.meta) return '';
+    if (this.langOf === r.meta.id) return this.lang;
+    let memo = '';
+    try {
+      memo = localStorage.getItem('folio.lang.' + r.meta.id) || '';
+    } catch {}
+    if (memo) {
+      this.langOf = r.meta.id;
+      this.lang = memo;
+      if (this.syncExtrasMenu) this.syncExtrasMenu();
+      return memo;
+    }
+    const pages = Math.min(4, Math.max(1, (r.doc && r.doc.numPages) || r.meta.pages || 1));
+    let sample = '';
+    for (let p = 1; p <= pages && sample.length < 4000; p++) {
+      const t = await pageWords(r, p).catch(() => null);
+      if (t) sample += t.slice(0, 2200) + ' ';
+    }
+    if (sample.replace(/\s+/g, '').length < 40) return ''; // (a book of pictures: nothing to judge it by yet)
+    const lang = looksArabic(sample) ? 'ar' : 'other';
+    try {
+      localStorage.setItem('folio.lang.' + r.meta.id, lang);
+    } catch {}
+    this.langOf = r.meta.id;
+    this.lang = lang;
+    if (this.syncExtrasMenu) this.syncExtrasMenu(); // (the menu says it before it is tapped)
+    return lang;
+  }
+
+  /** An Arabic book is not translated into Arabic, or into anything: there is nothing to translate in it. */
+  async bookIsArabic() {
+    return (await this.bookLang()) === 'ar';
+  }
+
   /** Translate the page in front of her once, and keep it: what she has read can be read translated, offline. */
   async prefetchPage() {
     const r = this.app.reader;
     if (!r.isOpen || !navigator.onLine || document.hidden || !r.meta) return;
     if (this.bulkBusy) return; // (the whole book is going through: it covers this page too)
+    if (this.langOf !== r.meta.id) {
+      this.bookLang(); // (work out what it is written in first; the next tick picks it up)
+      return;
+    }
+    if (this.lang === 'ar') return;
     const page = r.pageHere();
     if (!page) return;
     const to = this.translateTarget();
@@ -193,6 +238,10 @@ export class ExtraUI {
     }
     if (!navigator.onLine) {
       this.toast('No connection now. Connect once and the whole book can be translated and kept.', 4600);
+      return;
+    }
+    if (await this.bookIsArabic()) {
+      this.toast('This book is in Arabic already, so there is nothing to translate in it.', 4200);
       return;
     }
     const total = Math.max(r.meta.pages || 0, (r.doc && r.doc.numPages) || 0);
@@ -373,6 +422,10 @@ export class ExtraUI {
     const passage = (text || (r.picked ? r.pickedText() : '') || '').trim();
     if (!passage) {
       this.toast('Hold a word to pick a passage first', 2600);
+      return;
+    }
+    if (await this.bookIsArabic()) {
+      this.toast('This book is in Arabic already, so there is nothing to translate in it.', 4200);
       return;
     }
     // Offline, with nothing saved for this page: say it on the page, in plain words, rather than open a sheet that
