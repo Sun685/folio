@@ -30,6 +30,56 @@ export function looksArabic(text) {
 }
 
 /**
+ * Which language these words are in, as far as it can be told from the words themselves: the script for anything that
+ * is not written in Latin letters, and a few of the commonest little words for the languages that are. Not a guess at
+ * a dialect: just enough to file a word under the language she met it in. → 'ar' | 'en' | 'de' | … | ''
+ */
+const SCRIPTS = [
+  [/[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]/, 'ar'],
+  [/[\u0400-\u04ff]/, 'ru'],
+  [/[\u0370-\u03ff]/, 'el'],
+  [/[\u0590-\u05ff]/, 'he'],
+  [/[\u0900-\u097f]/, 'hi'],
+  [/[\uac00-\ud7af]/, 'ko'],
+  [/[\u3040-\u30ff]/, 'ja'],
+  [/[\u0e00-\u0e7f]/, 'th'],
+  [/[\u4e00-\u9fff]/, 'zh'],
+];
+
+const LITTLE = {
+  en: ['the', 'and', 'of', 'to', 'is', 'that', 'it', 'you', 'was', 'in', 'for', 'with'],
+  de: ['der', 'die', 'und', 'das', 'ist', 'nicht', 'ein', 'eine', 'mit', 'sich', 'auf', 'den'],
+  fr: ['le', 'la', 'les', 'et', 'est', 'un', 'une', 'des', 'que', 'qui', 'pour', 'dans'],
+  es: ['el', 'la', 'los', 'las', 'y', 'es', 'un', 'una', 'que', 'por', 'con', 'para'],
+  it: ['il', 'la', 'gli', 'e', 'è', 'un', 'una', 'che', 'per', 'con', 'non', 'di'],
+  pt: ['o', 'a', 'os', 'as', 'e', 'é', 'um', 'uma', 'que', 'para', 'com', 'não'],
+  nl: ['de', 'het', 'een', 'en', 'is', 'van', 'dat', 'niet', 'met', 'voor', 'op', 'zijn'],
+  tr: ['ve', 'bir', 'bu', 'ile', 'için', 'da', 'de', 'olarak', 'çok', 'daha', 'gibi', 'ama'],
+};
+
+export function guessLang(text) {
+  const s = String(text || '');
+  if (!s.trim()) return '';
+  for (const [re, k] of SCRIPTS) if (re.test(s)) return k;
+  const words = s.toLowerCase().match(/[a-zà-öø-ÿğışç]+/g) || [];
+  if (!words.length) return '';
+  let best = '';
+  let top = 0;
+  for (const k of Object.keys(LITTLE)) {
+    let n = 0;
+    for (const w of words) if (LITTLE[k].includes(w)) n++;
+    if (n > top) {
+      top = n;
+      best = k;
+    }
+  }
+  // one little word in a sentence of Latin letters is not enough to call a language; two is. Nothing is better than a
+  // wrong label here: the caller falls back to the language of the page the word was found on.
+  if (top >= (words.length <= 4 ? 1 : 2)) return best;
+  return '';
+}
+
+/**
  * Hand the passage to the system: the share sheet opens over the page, and Translate is one of its actions. The system
  * translates on the device, so it works in airplane mode once both language packs are downloaded.
  * → 'shared' | 'turned-down' | 'unavailable'

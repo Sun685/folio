@@ -4,7 +4,7 @@
 import { ICON, nameIt } from './icons.js';
 import { $, esc } from './ui-common.js';
 import { pagePicture, pageWords } from './capture.js';
-import { looksArabic, LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor, cachedSpan } from './translate.js';
+import { looksArabic, LANGS, canHandOff, handOff, onlineTranslate, remembered, rememberedNear, remember, translateParagraphs, cachedFor, cachedSpan, guessLang } from './translate.js';
 import { lookUp, loadDictionary, pickedWord, dictionaryLoaded, lookedUp, keepLookUp } from './dictionary.js';
 import { packLookUp, packInstalled } from './pack.js';
 
@@ -101,6 +101,9 @@ export class ExtraUI {
         <button type="button" class="btn ghost" id="tr-forget" hidden>Forget this page</button>
         <button type="button" class="btn ghost" id="tr-forget-all" hidden>Forget all</button>
       </div>
+      <div class="tr-foot" id="tr-word-row" hidden>
+        <button type="button" class="btn" id="tr-add-word">Add to my words</button>
+      </div>
       <p class="tr-hint" id="tr-state" hidden></p>
       <div class="tr-fallback" id="tr-fallback">
         <p class="tr-hint" id="tr-fallback-hint"></p>
@@ -117,6 +120,7 @@ export class ExtraUI {
       if (this.trText) this.translateHere();
     });
     $('tr-copy-out').addEventListener('click', () => this.copy($('tr-out').textContent));
+    $('tr-add-word').addEventListener('click', () => this.addWord());
     $('tr-forget').addEventListener('click', () => this.forgetPage());
     $('tr-forget-all').addEventListener('click', () => this.forgetAllPages());
     $('tr-go').addEventListener('click', () => this.translateHere());
@@ -159,7 +163,7 @@ export class ExtraUI {
       this.lang = '';
       return '';
     }
-    const lang = looksArabic(sample) ? 'ar' : 'other';
+    const lang = looksArabic(sample) ? 'ar' : guessLang(sample) || 'other';
     try {
       localStorage.setItem('folio.lang.' + r.meta.id, lang);
     } catch {}
@@ -406,6 +410,78 @@ export class ExtraUI {
     this.placeTranslate();
   }
 
+  /** The sentence around the picked words, from the page they were picked on: cheap, and it is what makes a word
+   *  worth coming back to. Empty when the page's words are not in hand. */
+  sentenceAround(page, word) {
+    const r = this.app.reader;
+    const t = r && r.text && r.text.words(page);
+    const str = (t && t.str) || '';
+    if (!str) return '';
+    const flat = str.replace(/\s+/g, ' ');
+    const want = String(word || '').replace(/\s+/g, ' ').trim();
+    if (!want) return '';
+    let at = flat.toLowerCase().indexOf(want.toLowerCase());
+    if (at < 0) return '';
+    let a = at;
+    while (a > 0 && !/[.!?\n]/.test(flat[a - 1])) a--;
+    let b = at + want.length;
+    while (b < flat.length && !/[.!?\n]/.test(flat[b])) b++;
+    const out = flat.slice(a, b).trim();
+    return out.length > 400 ? '' : out;
+  }
+
+  /**
+   * The words she picked, kept to learn: the word, the language it is written in, the language she asked for it in,
+   * the book and page she met it on, and the sentence around it. Kept in their own store (store.js: words), not among
+   * the marks: a mark is a stroke on a page, a word outlives the book.
+   */
+  async addWord() {
+    const r = this.app.reader;
+    if (!r.isOpen || !r.meta) return;
+    const passage = String(this.trText || '').replace(/\s+/g, ' ').trim();
+    if (!passage || passage.length > 120) return;
+    const page = r.pageHere();
+    const to = $('tr-lang').value || this.translateTarget();
+    const said = ($('tr-out') && !$('tr-out').hidden ? $('tr-out').textContent : '').trim();
+    const ar = ($('tr-ar') && !$('tr-ar').hidden ? $('tr-ar').textContent : '').trim();
+    const sentence = this.sentenceAround(page, passage);
+    // the language it is in: the words themselves, then the sentence round them, then the book they were found in
+    const t = r.text && r.text.words(page);
+    // (the page's words, read if they are not in hand: the language of a single word is not in the word itself)
+    const here = (t && t.str) || (await pageWords(r, page).catch(() => '')) || '';
+    const was = (await this.bookLang().catch(() => '')) || '';
+    const from = guessLang(passage) || guessLang(sentence) || guessLang(String(here).slice(0, 900)) || (was && was !== 'other' ? was : '');
+    const btn = $('tr-add-word');
+    const rec = {
+      id: `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      bookId: r.meta.id,
+      bookTitle: r.meta.title || '',
+      page,
+      word: passage,
+      from,
+      to,
+      translation: said || (to === 'ar' ? ar : ''),
+      gloss: ($('tr-gloss') && $('tr-gloss').textContent) || '',
+      ipa: ($('tr-ipa') && $('tr-ipa').textContent) || '',
+      sentence,
+      madeAt: Date.now(),
+    };
+    try {
+      await store.putWord(rec);
+      if (btn) {
+        btn.textContent = 'In my words';
+        btn.disabled = true;
+        setTimeout(() => {
+          btn.textContent = 'Add to my words';
+          btn.disabled = false;
+        }, 1600);
+      }
+      this.toast(`Kept “${passage}” — ${from || '?'} → ${to}`, 2600);
+    } catch {
+      this.toast('That word could not be kept.', 3000);
+    }
+  }
+
   /** The page's text in blocks of a few lines each: what a picked sentence is answered from. */
   static blocksOf(text, size) {
     return blocks(text, size);
@@ -450,6 +526,8 @@ export class ExtraUI {
     const box = r.picked ? r.pickedBox() : null; // (where she picked, before the picking goes)
     if (r.picked) r.dropPicked();
     this.trText = passage;
+    // a word or a short phrase can be kept to learn; a whole paragraph is a translation, not a word
+    $('tr-word-row').hidden = passage.length > 120;
     this.fillDict(passage);
     $('tr-src').textContent = passage.length > 240 ? passage.slice(0, 240) + '…' : passage;
     $('tr-lang').value = this.translateTarget();

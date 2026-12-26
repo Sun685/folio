@@ -15,6 +15,7 @@ const mmss = (ms) => {
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 };
 import { zip } from './zip.js';
+import { LANGS } from './translate.js';
 import * as voice from './voice.js';
 
 const AT_ONCE = 120; // rows of finds laid out at a time
@@ -102,10 +103,11 @@ export class BookUI {
       `<div class="meter" id="f-way" hidden><i></i></div>
        <div id="f-finds" hidden></div>
        <div id="f-rest">
-         <div class="seg" role="tablist">${outline.length ? t('contents', 'index', 'Contents') : ''}${t('pages', 'pages', 'Pages')}${t('notes', 'mark', 'Your notes')}<button type="button" data-act="all" aria-label="All books" title="All books">${ICON.shelf}</button></div>
+         <div class="seg" role="tablist">${outline.length ? t('contents', 'index', 'Contents') : ''}${t('pages', 'pages', 'Pages')}${t('notes', 'mark', 'Your notes')}${t('words', 'translate', 'My words')}<button type="button" data-act="all" aria-label="All books" title="All books">${ICON.shelf}</button></div>
          <div data-pane="contents"><ul class="rows">${outline.map((o, i) => `<li><button type="button" class="d${Math.min(3, o.depth)}${i === here ? ' here' : ''}" data-page="${o.page || ''}"><span>${esc(o.title)}</span><span class="n">${o.page ? r.pageName(o.page) : ''}</span></button></li>`).join('')}</ul></div>
          <div data-pane="pages"><div class="thumbs" style="--shape:${(r.d.Wp / r.d.Hp).toFixed(4)}"></div></div>
          <div data-pane="notes"></div>
+         <div data-pane="words"></div>
        </div>`,
       field('f-q', 'Search in this book', finding && r.search ? r.search.q : ''),
     );
@@ -150,12 +152,132 @@ export class BookUI {
         made[k] = true;
         if (k === 'pages') this.fillPages(body.querySelector('.thumbs'));
         if (k === 'notes') this.fillNotes(body.querySelector('[data-pane="notes"]'));
+        if (k === 'words') this.fillWords(body.querySelector('[data-pane="words"]'));
       }
       const at = body.querySelector(`[data-pane="${k}"] .here`);
       if (at) at.scrollIntoView({ block: 'center' });
     });
     if (finding && r.search) this.runSearch();
     this.syncFinder();
+  }
+
+  // ------------------------------------------------------------------ the words she is learning
+  /** Every word she has kept, newest or alphabetical, all together or by the language it is in. */
+  async fillWords(box) {
+    if (!box) return;
+    const r = this.app.reader;
+    const meta = r.meta || {};
+    this.wordCache = await store.allWords().catch(() => []);
+    const name = (k) => (LANGS.find((l) => l.k === k) || {}).name || k || '?';
+    const pairOf = (w) => `${w.from || '?'}>${w.to || '?'}`;
+    const draw = () => {
+      const scope = this.wordAll ? this.wordCache : this.wordCache.filter((w) => w.bookId === meta.id);
+      const pairs = [];
+      for (const w of scope) if (!pairs.includes(pairOf(w))) pairs.push(pairOf(w));
+      if (this.wordPair && !pairs.includes(this.wordPair)) this.wordPair = '';
+      let rows = this.wordPair ? scope.filter((w) => pairOf(w) === this.wordPair) : scope;
+      rows = rows.slice().sort(this.wordAlpha ? (a, b) => String(a.word).localeCompare(String(b.word)) : (a, b) => (b.madeAt || 0) - (a.madeAt || 0));
+      box.innerHTML = `<div class="line words-bar">
+          <select id="w-pair" aria-label="Which language">
+            <option value="">All languages</option>
+            ${pairs.map((k) => { const [f, t] = k.split('>'); return `<option value="${esc(k)}"${k === this.wordPair ? ' selected' : ''}>${esc(name(f))} → ${esc(name(t))}</option>`; }).join('')}
+          </select>
+          <button type="button" class="btn ghost" data-act="w-order">${this.wordAlpha ? 'A–Z' : 'Newest'}</button>
+          <span class="grow"></span>
+          <button type="button" class="btn ghost" data-act="w-scope">${this.wordAll ? 'All books' : 'This book'}</button>
+          ${rows.length ? '<button type="button" class="btn primary" data-act="w-export">Export</button>' : ''}
+        </div>
+        ${rows.length
+          ? `<ul class="rows notes words">${rows.map((w) => `<li class="mark-li"><div class="mr word" data-page="${w.page}">
+                <span class="mt"><b class="w-word" dir="auto">${esc(w.word)}</b><span class="w-lang">${esc(name(w.from))} → ${esc(name(w.to))}</span>
+                ${w.translation ? `<span class="w-tr" dir="auto">${esc(w.translation)}</span>` : ''}
+                ${w.sentence ? `<span class="w-say" dir="auto">${esc(w.sentence)}</span>` : ''}</span>
+                <button type="button" class="ib" data-del-word="${esc(w.id)}" aria-label="Remove this word">${ICON.trash}</button>
+                <button type="button" class="n go" data-page="${w.page}" aria-label="Go to page ${esc(r.pageName(w.page))}">${esc(r.pageName(w.page))}</button>
+              </div></li>`).join('')}</ul>`
+          : `<p class="hint">${scope.length ? 'Nothing in this language yet.' : 'No words yet. Hold a word in the page, then tap Add to my words.'}</p>`}`;
+      box.querySelector('#w-pair').addEventListener('change', (e) => {
+        this.wordPair = e.target.value;
+        draw();
+      });
+      box.querySelector('[data-act="w-order"]').addEventListener('click', () => {
+        this.wordAlpha = !this.wordAlpha;
+        draw();
+      });
+      box.querySelector('[data-act="w-scope"]').addEventListener('click', () => {
+        this.wordAll = !this.wordAll;
+        draw();
+      });
+      const ex = box.querySelector('[data-act="w-export"]');
+      if (ex) ex.addEventListener('click', () => this.exportWords(rows, name));
+      for (const b of box.querySelectorAll('[data-del-word]')) {
+        b.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          await store.deleteWord(b.dataset.delWord).catch(() => {});
+          this.wordCache = this.wordCache.filter((w) => w.id !== b.dataset.delWord);
+          draw();
+        });
+      }
+    };
+    draw();
+  }
+
+  /**
+   * The words out as Markdown: one file for the language she is looking at, or a file for each language when she is
+   * looking at all of them, zipped together with nothing else in it.
+   */
+  async exportWords(rows, name = null) {
+    const r = this.app.reader;
+    const meta = r.meta || {};
+    const say = name || ((k) => k);
+    const list = (rows || []).slice();
+    if (!list.length) return;
+    const groups = [];
+    for (const w of list) {
+      const k = `${w.from || '?'}>${w.to || '?'}`;
+      let g = groups.find((x) => x.k === k);
+      if (!g) groups.push((g = { k, from: w.from, to: w.to, rows: [] }));
+      g.rows.push(w);
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const fileFor = (g) => {
+      const md = ['---', `title: ${JSON.stringify(`Words — ${say(g.from)} → ${say(g.to)}`)}`, `languages: ${JSON.stringify(`${g.from}-${g.to}`)}`, `exported: ${day}`, 'tags: [folio, words]', '---', '', `# ${say(g.from)} → ${say(g.to)}`, '', `${g.rows.length} ${g.rows.length === 1 ? 'word' : 'words'}.`, ''];
+      const sorted = g.rows.slice().sort((a, b) => String(a.word).localeCompare(String(b.word)));
+      for (const w of sorted) {
+        md.push(`- **${w.word}** — ${w.translation || ''}`);
+        md.push(`  *${w.bookTitle || meta.title || 'a book'}, page ${r.pageName(w.page)}*`);
+        if (w.sentence) md.push(`  > ${w.sentence}`);
+      }
+      const base = `Words ${say(g.from)}-${say(g.to)}`.replace(/[\\/:*?"<>|]/g, '-');
+      return { name: `${base}.md`, blob: new Blob([md.join('\n')], { type: 'text/markdown' }) };
+    };
+    const files = groups.map(fileFor);
+    let out;
+    try {
+      if (files.length === 1) out = new File([files[0].blob], files[0].name, { type: 'text/markdown' });
+      else out = new File([await zip(files)], 'Words.zip', { type: 'application/zip' });
+    } catch {
+      this.toast('The file could not be made.', 3200);
+      return;
+    }
+    if (navigator.canShare && navigator.canShare({ files: [out] })) {
+      try {
+        await navigator.share({ files: [out], title: out.name });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(out);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = out.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    this.toast(`Saved: ${out.name}`, 3200);
   }
 
   // ------------------------------------------------------------------ the search
@@ -646,6 +768,28 @@ export class BookUI {
       else md.push('_A drawing on the page._', '');
       const mine = mineOf.get(i) || '';
       if (mine) md.push(mine, '');
+      md.push('---', '');
+    }
+    const words = (await store.allWords().catch(() => [])).filter((w) => w.bookId === meta.id);
+    if (words.length) {
+      const langName = (k) => (LANGS.find((l) => l.k === k) || {}).name || k || '?';
+      md.push('## Words', '');
+      const groups = [];
+      for (const w of words) {
+        const k = `${w.from || '?'}>${w.to || '?'}`;
+        let g = groups.find((x) => x.k === k);
+        if (!g) groups.push((g = { k, rows: [] }));
+        g.rows.push(w);
+      }
+      for (const g of groups) {
+        const [f, t] = g.k.split('>');
+        md.push(`### ${langName(f)} → ${langName(t)}`, '');
+        for (const w of g.rows.slice().sort((a, b) => String(a.word).localeCompare(String(b.word)))) {
+          md.push(`- **${w.word}** — ${w.translation || ''} *(page ${r.pageName(w.page)})*`);
+          if (w.sentence) md.push(`  > ${w.sentence}`);
+        }
+        md.push('');
+      }
       md.push('---', '');
     }
     const base = `${title} — highlights`.replace(/[\\/:*?"<>|]/g, '-');

@@ -18,6 +18,7 @@ export async function makeBackup(metas, step = () => {}) {
   const marks = {};
   const written = {};
   const said = {}; // the recordings: a thought spoken is not in the notes, and used to be lost on a restore
+  const learned = {}; // the words she keeps to learn, with the languages they were met in and out
   const names = new Set();
   for (const m of metas) {
     const kept = await store.getMade(m.id);
@@ -42,6 +43,8 @@ export async function makeBackup(metas, step = () => {}) {
     if (its.size) marks[m.id] = [...its];
     const notes = await store.notesFor(m.id).catch(() => []);
     if (notes.length) written[m.id] = notes;
+    const words = await store.wordsFor(m.id).catch(() => []);
+    if (words.length) learned[m.id] = words;
     const voices = await store.voicesFor(m.id).catch(() => []);
     if (voices.length) {
       const list = [];
@@ -62,7 +65,7 @@ export async function makeBackup(metas, step = () => {}) {
     if (k.startsWith('folio.') && !NOT_KEPT.test(k)) settings[k] = localStorage.getItem(k);
   }
   const made = new Date();
-  const json = new Blob([JSON.stringify({ folio: VERSION, made: made.toISOString(), books, marks, notes: written, voices: said, shelves: loadShelves(), settings })], { type: 'application/json' });
+  const json = new Blob([JSON.stringify({ folio: VERSION, made: made.toISOString(), books, marks, notes: written, voices: said, words: learned, shelves: loadShelves(), settings })], { type: 'application/json' });
   const out = await zip([{ name: 'library.json', blob: json }, ...files], (i) => step(i, files.length + 1, i ? files[i - 1].title : ''));
   const day = [made.getFullYear(), made.getMonth() + 1, made.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
   return new File([out], `Folio ${day}.zip`, { type: 'application/zip' });
@@ -116,6 +119,7 @@ export async function restoreBackup({ parts, lib }, metas, step = () => {}) {
       if (await join(mine, was, marks, { pdf: parts.get(file), map: made && parts.get(made.map) })) res.marked.push(mine.id);
       await bringNotes((lib.notes || {})[was.id], mine.id, taken);
       await bringVoices((lib.voices || {})[was.id], mine.id, parts, heard);
+      await bringWords((lib.words || {})[was.id], mine.id);
       res.joined++;
       continue;
     }
@@ -134,6 +138,7 @@ export async function restoreBackup({ parts, lib }, metas, step = () => {}) {
     for (const [page, strokes] of marks) await store.putMarks(meta.id, page, strokes);
     await bringNotes((lib.notes || {})[was.id], meta.id, taken);
     await bringVoices((lib.voices || {})[was.id], meta.id, parts, heard);
+    await bringWords((lib.words || {})[was.id], meta.id);
     if (meta.fingerprint) here.set(meta.fingerprint, meta);
     res.added.push(meta);
   }
@@ -153,6 +158,22 @@ async function bringNotes(list, bookId, taken) {
     if (taken.has(note.id)) continue;
     taken.add(note.id);
     await store.putNote({ ...note, bookId });
+    n++;
+  }
+  return n;
+}
+
+/** The words a backup carries for one book, into this device's store (the same word, in the same two languages, once). */
+async function bringWords(list, bookId) {
+  if (!list || !list.length) return 0;
+  const here = new Set((await store.wordsFor(bookId).catch(() => [])).map((w) => `${w.word}|${w.from || ''}|${w.to || ''}`));
+  let n = 0;
+  for (const w of list) {
+    if (!w || !w.word) continue;
+    const key = `${w.word}|${w.from || ''}|${w.to || ''}`;
+    if (here.has(key)) continue;
+    here.add(key);
+    await store.putWord({ ...w, bookId, id: w.id || `w-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}` }).catch(() => {});
     n++;
   }
   return n;

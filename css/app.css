@@ -2357,6 +2357,65 @@ body[data-mode='reading'] #empty {
   min-width: 34px;
 }
 
+/* the words she is learning: the word, what it turned into, and the sentence it was met in */
+.words-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.words-bar .grow {
+  flex: 1;
+}
+.words-bar select {
+  flex: 1 1 96px;
+  min-width: 0;
+  max-width: 44%;
+  min-height: 36px;
+  padding: 0 6px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.words-bar .btn {
+  padding: 0 10px;
+  min-height: 36px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mr.word .mt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.mr.word .w-word {
+  font-weight: 600;
+}
+.mr.word .w-lang {
+  white-space: nowrap;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text2);
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.mr.word .w-tr {
+  flex-basis: 100%;
+  font-size: 15px;
+}
+.mr.word .w-say {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--text2);
+  padding-left: 8px;
+  border-left: 2px solid color-mix(in srgb, var(--fg) 25%, transparent);
+}
+
 /* what you wrote, at the head of the book's Notes tab */
 .written-box {
   margin-bottom: 16px;

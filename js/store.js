@@ -12,7 +12,7 @@ import { drop } from './pagestore.js';
 import { drop as dropText } from './textstore.js';
 
 const DB_NAME = 'folio-library';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 let dbp = null;
 
 function open() {
@@ -38,6 +38,13 @@ function open() {
       // (4) what she said about a passage: a voice note, kept beside the written ones, with the place it belongs to
       if (!db.objectStoreNames.contains('voices')) {
         const s = db.createObjectStore('voices', { keyPath: 'id' });
+        s.createIndex('bookId', 'bookId', { unique: false });
+      }
+      // (5) the words she picks out to learn: the word, the language it is in, the language she wanted it in, where
+      // she met it, and what it turned into. Kept apart from the marks: a mark is a stroke on a page and goes when the
+      // page does, while a word she is learning outlives the book it came from.
+      if (!db.objectStoreNames.contains('words')) {
+        const s = db.createObjectStore('words', { keyPath: 'id' });
         s.createIndex('bookId', 'bookId', { unique: false });
       }
       if (!db.objectStoreNames.contains('translations')) {
@@ -321,6 +328,51 @@ export async function dropVoices(bookId = null) {
     const req = st.index('bookId').getAllKeys(IDBKeyRange.only(bookId));
     req.onsuccess = () => {
       for (const k of req.result || []) st.delete(k);
+    };
+  });
+}
+
+
+// ------------------------------------------------------------------ words she is learning
+// { id, bookId, bookTitle, page, word, from, to, translation, gloss?, ipa?, sentence?, madeAt }
+// from/to are language codes ('en', 'de', 'ar', …): the language the word is in, and the one she asked for it in.
+
+export function wordsFor(bookId) {
+  return tx(['words'], 'readonly', (t) => reqP(t.objectStore('words').index('bookId').getAll(IDBKeyRange.only(bookId))));
+}
+
+export function allWords() {
+  return tx(['words'], 'readonly', (t) => reqP(t.objectStore('words').getAll()));
+}
+
+export function putWord(w) {
+  return tx(['words'], 'readwrite', (t) => {
+    t.objectStore('words').put(w);
+    commit(t);
+  });
+}
+
+export function deleteWord(id) {
+  return tx(['words'], 'readwrite', (t) => {
+    t.objectStore('words').delete(id);
+    commit(t);
+  });
+}
+
+export async function countWords() {
+  return tx(['words'], 'readonly', (t) => reqP(t.objectStore('words').count()));
+}
+
+export function dropWords(bookId = null) {
+  return tx(['words'], 'readwrite', (t) => {
+    const store = t.objectStore('words');
+    if (!bookId) {
+      store.clear();
+      return;
+    }
+    const req = store.index('bookId').getAllKeys(IDBKeyRange.only(bookId));
+    req.onsuccess = () => {
+      for (const k of req.result || []) store.delete(k);
     };
   });
 }
