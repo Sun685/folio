@@ -2244,6 +2244,78 @@ body[data-mode='reading'] #empty {
   object-fit: contain;
 }
 
+/* a mark in the Notes tab: its words as words, or a drawing said to be a drawing */
+.rows.notes li.mark-li {
+  margin-bottom: 6px;
+}
+.mr {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.mr:active {
+  background: var(--fill2);
+}
+.mr .w.lit {
+  flex: none;
+  width: 4px;
+  min-height: 20px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--c, rgb(255, 240, 130));
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.14);
+}
+.mr .w.ink {
+  flex: none;
+  width: 4px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 55%, transparent);
+}
+.mr .mt {
+  flex: 1;
+  min-width: 0;
+  display: block;
+}
+.mr mark {
+  background: color-mix(in srgb, var(--c, #fff08a) 45%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 1px 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.mr canvas {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+}
+.mr .ink-say {
+  display: block;
+  font-size: 13px;
+  color: var(--text2);
+  margin-bottom: 4px;
+}
+.mr .attach,
+.mr .share {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  opacity: 0.75;
+}
+.mr .go {
+  flex: none;
+  margin-left: 0;
+  padding: 0 4px;
+}
+
 /* what you wrote, at the head of the book's Notes tab */
 .written-box {
   margin-bottom: 16px;

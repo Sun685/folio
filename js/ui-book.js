@@ -3,6 +3,7 @@
 import { ICON, nameIt } from './icons.js';
 import { clamp } from './anim.js';
 import { drawStroke, inkSettings } from './ink.js';
+import { pagePicture } from './capture.js';
 import * as store from './store.js';
 import { firstInside, pageOf } from './leaves.js';
 import { notesOn } from './textmarks.js';
@@ -119,6 +120,8 @@ export class BookUI {
     body.querySelector('[data-act="all"]').addEventListener('click', () => this.openIndex());
     body.addEventListener('click', this.goInBook ??= (e) => {
       if (this.panelMode !== 'book') return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && String(sel).trim()) return; // (she is selecting the words, not going anywhere)
       const b = e.target.closest('[data-page], [data-find]');
       if (!b) return;
       if (b.dataset.find) {
@@ -300,30 +303,57 @@ export class BookUI {
         .map((x, i) =>
           x.flag != null
             ? `<li class="flag"><i></i><input data-flag="${x.flag}" value="${esc((meta.flagNames || {})[x.flag] || '')}" placeholder="${esc(chapter(x.page) || 'Bookmark')}" aria-label="The bookmark's name" autocomplete="off" enterkeyhint="done"><button type="button" class="n" data-page="${x.page}" aria-label="Go to page ${esc(r.pageName(x.page))}">${esc(r.pageName(x.page))}</button></li>`
-            : `<li><button type="button" data-page="${x.page}" data-note="${i}"${x.color ? ` style="--c:rgb(${x.color.join(',')})"` : ''}>${x.color ? '<span class="w lit"></span>' : '<canvas></canvas>'}<span class="n">${esc(r.pageName(x.page))}</span></button></li>`,
+            : `<li class="mark-li"><div class="mr${x.color ? '' : ' ink'}" data-page="${x.page}" data-note="${i}"${x.color ? ` style="--c:rgb(${x.color.join(',')})"` : ''}>
+                ${x.color ? '<span class="w lit" aria-hidden="true"></span>' : '<span class="w ink" aria-hidden="true"></span>'}
+                <span class="mt"></span>
+                <button type="button" class="ib attach" data-attach="${i}" aria-label="Write a note about this">${ICON.note}</button>
+                <button type="button" class="ib share" data-share="${i}" aria-label="Send this to another app">${ICON.share}</button>
+                <button type="button" class="n go" data-page="${x.page}" aria-label="Go to page ${esc(r.pageName(x.page))}">${esc(r.pageName(x.page))}</button>
+              </div></li>`,
         )
         .join('')}</ul>`;
     const tools = box.firstElementChild;
+    this.markRows = rows;
+    // (one listener on the pane, not one on each row: the pane is drawn again whenever the notes change, and a
+    //  listener on a row that has been replaced is a button that does nothing)
+    box.addEventListener(
+      'click',
+      (this.markActions ??= (e) => {
+        const sh = e.target.closest('[data-share]');
+        const at = e.target.closest('[data-attach]');
+        if (!sh && !at) return;
+        e.stopPropagation();
+        const x = (this.markRows || [])[+(sh ? sh.dataset.share : at.dataset.attach)];
+        if (!x) return;
+        if (sh) this.shareMark(x);
+        else this.openNote({ page: x.page, quote: x.text || '', u: (x.x0 + x.x1) / 2, v: (x.y0 + x.y1) / 2 });
+      }),
+    );
     for (const b of box.querySelectorAll('[data-note]')) {
       const x = rows[+b.dataset.note];
-      const el = b.firstElementChild;
-      if (!x.color) {
-        scrap(el, x, ink.aspect);
-        continue;
-      }
+      const slot = b.querySelector('.mt');
       const say = (t) => {
-        x.text = x.strokes.map((s) => (s.t != null || !t ? s.t : wordsUnder(t, s))).filter(Boolean).join(' ').replace(/(\p{L})[-\u00ad¬] (?=\p{Ll})/gu, '$1');
+        // the words the highlighter lies on, kept with the stroke when it was drawn, or found under it now
+        x.text = x.strokes
+          .map((s) => (s.t != null || !t ? s.t : wordsUnder(t, s)))
+          .filter(Boolean)
+          .join(' ')
+          .replace(/(\p{L})[-\u00ad¬] (?=\p{Ll})/gu, '$1');
         if (x.text) {
-          el.innerHTML = `<mark>${esc(x.text)}</mark>`;
+          slot.innerHTML = `<mark>${esc(x.text)}</mark>`;
           tools.hidden = false;
           return;
         }
-        // (no words there: a scan without any) — as it looks
+        // No words: either a drawing (the pen, the pencil), or a highlight on a page that has no text at all. Either
+        // way it is shown as it looks, and it says what it is - never passed off as highlighted words.
+        const said = x.color ? 'Highlighted words on a page with no text to copy' : 'A drawing on the page';
+        slot.innerHTML = `<span class="ink-say">${said}</span>`;
         const c = document.createElement('canvas');
-        el.replaceWith(c);
+        slot.prepend(c);
         scrap(c, x, ink.aspect);
       };
-      if (x.strokes.every((s) => s.t != null)) say(null);
+      if (!x.color) say(null); // (ink is ink: no words to look for)
+      else if (x.strokes.every((s) => s.t != null)) say(null);
       else {
         const t = r.text.words(x.page, say);
         if (t) say(t);
@@ -389,6 +419,75 @@ export class BookUI {
     el.style.left = `${Math.round(clamp((box.l + box.r) / 2 - w / 2, 8, W - w - 8))}px`;
     el.style.top = `${Math.round(over > 8 ? over : under + h < H - 8 ? under : clamp(over, 8, H - h - 8))}px`;
   }
+
+  /**
+   * One mark out of the book, to another app: the piece of the page it lies on, with her ink on it, as a picture, and
+   * her words about it as the text - one share, so Day One (or Files, or a note) gets both together.
+   */
+  async shareMark(x) {
+    const r = this.app.reader;
+    let blob = null;
+    try {
+      const cv = await cutOut(x, r, 1200);
+      blob = await new Promise((ok) => cv.toBlob((b) => ok(b), 'image/png'));
+    } catch {}
+    if (!blob) {
+      this.toast('The picture of it could not be made.', 3200);
+      return;
+    }
+    const mine = await this.noteForMark(x).catch(() => '');
+    const said = [x.text || '', mine].map((v) => String(v || '').trim()).filter(Boolean).join('\n\n');
+    const title = (r.meta && r.meta.title) || 'Folio';
+    const name = `${title} — page ${r.pageName(x.page)}.png`.replace(/[\\/:*?"<>|]/g, '-');
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: said, title: name });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return; // (she closed the sheet)
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (said) this.copy(said);
+    this.toast(said ? 'Picture saved, and the words copied beside it.' : 'Picture saved.', 3800);
+  }
+
+  /** Her own words about a mark, if she wrote any near it. */
+  async noteForMark(x) {
+    const r = this.app.reader;
+    const list = await this.writtenNotes(r.meta.id).catch(() => []);
+    const hit = list.find(
+      (n) => n.page === x.page && n.text && n.u != null && n.u >= x.x0 - 0.04 && n.u <= x.x1 + 0.04 && n.v >= x.y0 - 0.04 && n.v <= x.y1 + 0.04,
+    );
+    return hit ? hit.text : '';
+  }
+}
+
+/** The piece of the page a mark lies on, with her ink on it, cut out at a size worth sending. */
+async function cutOut(note, reader, width) {
+  const { canvas } = await pagePicture(reader, note.page, { width });
+  const pad = 0.02;
+  const x0 = Math.max(0, note.x0 - pad);
+  const x1 = Math.min(1, note.x1 + pad);
+  const y0 = Math.max(0, note.y0 - pad);
+  const y1 = Math.min(1, note.y1 + pad);
+  const sx = Math.round(x0 * canvas.width);
+  const sy = Math.round(y0 * canvas.height);
+  const sw = Math.max(1, Math.round((x1 - x0) * canvas.width));
+  const sh = Math.max(1, Math.round((y1 - y0) * canvas.height));
+  const out = document.createElement('canvas');
+  out.width = sw;
+  out.height = sh;
+  out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+  return out;
 }
 
 /** A look at what was written: cut out of the page, on its own. */
