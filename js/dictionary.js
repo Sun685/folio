@@ -165,13 +165,17 @@ export async function lookUp(picked) {
   // the bigger dictionary, when she has downloaded it, answers what the small one cannot: an Arabic meaning for a word
   // it knows only in English, or a word it does not carry at all
   let big = null;
+  let meaning = null;
   try {
-    if (await bigInstalled()) big = await bigLookUp(w, forms);
+    if (await bigInstalled('en-ar')) big = await bigLookUp(w, forms, 'en-ar');
+    if (await bigInstalled('en-en')) meaning = await bigLookUp(w, forms, 'en-en');
   } catch {}
-  if (big) {
-    const picked = best || first || { word: big.word, gloss: '', ipa: '', ar: '', form: base };
-    const ar = picked.ar || big.ar || '';
-    const gloss = big.def && big.def.length > (picked.gloss || '').length ? big.def : picked.gloss || '';
+  if (big || meaning) {
+    const picked = best || first || { word: (big && big.word) || (meaning && meaning.word) || w, gloss: '', ipa: '', ar: '', form: base };
+    const ar = picked.ar || (big && big.ar) || '';
+    // the English-English one has the longer, better definition; the Arabic one has the meaning in Arabic
+    const def = (meaning && meaning.def) || (big && big.def) || '';
+    const gloss = def.length > (picked.gloss || '').length ? def : picked.gloss || '';
     return { ...picked, ar, gloss, big: true };
   }
   return best || first;

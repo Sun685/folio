@@ -1,0 +1,17 @@
+English dictionary for Folio
+===========================
+
+Licence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+The dictionary data is offered under that licence. Folio's own code is not:
+it is a separate set of files, fetched only when the reader asks for them.
+
+Made from English Wiktionary, via kaikki.org (wiktextract):
+  https://kaikki.org/dictionary/English/
+
+Form: 1,334,782 headwords and phrases, each with up to three senses and, where
+the entry has one, an example. Re-cut into files by first letter, with the heavy
+letters (c, p, s) cut again by their first two, so a lookup reads a few megabytes
+rather than forty. No words were added or removed; senses were trimmed to three
+and examples to one, and the markup turned into plain text.
+
+Changes: format only (JSONL to gzip JSON, wiki markup to text).
