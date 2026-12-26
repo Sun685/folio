@@ -266,6 +266,7 @@ export class ExtraUI {
     const started = Date.now();
     let kept = 0;
     let read = 0;
+    let missed = 0; // (pages that came back with nothing: she has to be told, or the book looks translated and is not)
     this.bulkBusy = true;
     this.toast(`Translating the book… 0 of ${total} pages`, 600000);
     for (let page = 1; page <= total && this.bulkBusy; page++) {
@@ -277,6 +278,7 @@ export class ExtraUI {
           const paragraphs = blocks(text, 420).slice(0, 24);
           if (paragraphs.length) {
             const pairs = await translateParagraphs(paragraphs, to, { gap: 320, terms: gloss }); // (a slower walk leaves the service room for hers)
+            if (!pairs.length) missed++;
             if (pairs.length) {
               await store.putPageTranslation({ key, bookId: r.meta.id, page, to, at: Date.now(), pairs }).catch(() => {});
               kept++;
@@ -292,11 +294,12 @@ export class ExtraUI {
     this.bulkBusy = false;
     this.prefetchKey = null; // (so the page in front of her is looked at again)
     const mins = Math.max(1, Math.round((Date.now() - started) / 60000));
+    const holes = missed ? ` ${missed} page${missed === 1 ? '' : 's'} could not be translated and ${missed === 1 ? 'is' : 'are'} still in the book's own language.` : '';
     this.toast(
       stopped
-        ? `Stopped after ${read} pages. ${kept} new pages kept; tap again to carry on.`
-        : `The whole book is translated: ${kept} new pages kept, ${read} read, about ${mins} min. It reads offline now.`,
-      6000,
+        ? `Stopped after ${read} pages. ${kept} new pages kept; tap again to carry on.${holes}`
+        : `The whole book is translated: ${kept} new pages kept, ${read} read, about ${mins} min. It reads offline now.${holes}`,
+      holes ? 9000 : 6000,
     );
   }
 
