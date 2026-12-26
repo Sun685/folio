@@ -218,6 +218,7 @@ export class ExtraUI {
     let cut = false;
     try {
       pairs = await translateParagraphs(paragraphs, to, {
+        terms: await this.glossary(),
         stop: () => {
           cut = this.prefetchStop === key;
           return cut;
@@ -261,6 +262,7 @@ export class ExtraUI {
       return;
     }
     const to = this.translateTarget();
+    const gloss = await this.glossary();
     const started = Date.now();
     let kept = 0;
     let read = 0;
@@ -274,7 +276,7 @@ export class ExtraUI {
         if (text) {
           const paragraphs = blocks(text, 420).slice(0, 24);
           if (paragraphs.length) {
-            const pairs = await translateParagraphs(paragraphs, to, { gap: 320 }); // (a slower walk leaves the service room for hers)
+            const pairs = await translateParagraphs(paragraphs, to, { gap: 320, terms: gloss }); // (a slower walk leaves the service room for hers)
             if (pairs.length) {
               await store.putPageTranslation({ key, bookId: r.meta.id, page, to, at: Date.now(), pairs }).catch(() => {});
               kept++;
@@ -603,6 +605,19 @@ export class ExtraUI {
     }
   }
 
+  /** The words she keeps to learn, as a glossary: read once per run of translations, not once per paragraph. */
+  async glossary() {
+    if (this._glossAt && Date.now() - this._glossAt < 60000) return this._gloss || [];
+    try {
+      const all = await store.allWords();
+      this._gloss = (all || []).filter((w) => w && w.word && w.translation).slice(-300);
+    } catch {
+      this._gloss = [];
+    }
+    this._glossAt = Date.now();
+    return this._gloss;
+  }
+
   /** Which route answered, when she has a key: Gemini with hers, or the free service and why it was not hers. */
   routeNote() {
     const key = geminiKey();
@@ -693,7 +708,7 @@ export class ExtraUI {
     out.hidden = true;
     foot.hidden = true;
     try {
-      const r = await onlineTranslate(this.trText, to, { mine: true });
+      const r = await onlineTranslate(this.trText, to, { mine: true, terms: await this.glossary() });
       if (asked !== this.trText) return;
       remember(asked, to, r);
       out.textContent = r;

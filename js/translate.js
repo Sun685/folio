@@ -167,12 +167,23 @@ export async function checkKey(key) {
   }
 }
 
-/** A translation through her key. → the words, or null when there is no key or Google says no. */
-async function geminiTranslate(text, to) {
+/**
+ * A translation through her key. → the words, or null when there is no key or Google says no.
+ * `before` and `after` are the words either side of this passage, and `terms` are the words she keeps to learn: both go
+ * with the request so the Arabic keeps the thread across paragraphs and her own vocabulary stays hers.
+ */
+async function geminiTranslate(text, to, { before = '', after = '', terms = null } = {}) {
   const key = geminiKey();
   if (!key || key === refusedKey) return null;
   const lang = LANGS.find((l) => l.k === to);
-  const ask = `Translate into ${lang ? lang.name : to}. Reply with the translation alone: no notes, no quotation marks.\n\n${text}`;
+  const around = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(-n);
+  const lead = before ? `The paragraph before it (for the thread only, do not translate it):\n${around(before, 700)}\n\n` : '';
+  const tail = after ? `\n\nThe paragraph after it (for the thread only, do not translate it):\n${around(after, 500)}` : '';
+  const list = (terms || []).filter((t) => t && t.word && t.translation).slice(0, 60);
+  const keep = list.length
+    ? `\n\nThese are her own words and what they mean to her. Where one of them appears, keep her meaning: ${list.map((t) => `${t.word} = ${t.translation}`).join('; ')}`
+    : '';
+  const ask = `Translate the passage into ${lang ? lang.name : to}, keeping the thread of the pages around it. Reply with the translation alone: no notes, no quotation marks.${keep}\n\n${lead}The passage to translate:\n${text}${tail}`;
   for (const model of MODELS) {
     try {
       const res = await within(
@@ -210,7 +221,7 @@ async function geminiTranslate(text, to) {
  * A translation from a public service, for a device with a connection and no Translate. No key, no account: the passage
  * goes to Google's public translation endpoint (the one the web widget uses), and to MyMemory if that is out of reach.
  */
-export async function onlineTranslate(text, to = 'ar', { mine: hers = false } = {}) {
+export async function onlineTranslate(text, to = 'ar', { mine: hers = false, before = '', after = '', terms = null } = {}) {
   const q = text.slice(0, 4800);
   if (hers) mine++;
   route.which = '';
@@ -218,7 +229,7 @@ export async function onlineTranslate(text, to = 'ar', { mine: hers = false } = 
   const k = geminiKey();
   route.why = k && k === refusedKey ? 'key' : '';
   try {
-    const own = await geminiTranslate(q, to);
+    const own = await geminiTranslate(q, to, { before, after, terms });
     if (own) {
       route.which = 'gemini';
       route.why = '';
@@ -265,9 +276,10 @@ export async function onlineTranslate(text, to = 'ar', { mine: hers = false } = 
  * hammer when the service says no. Nothing is retried forever, and a page that fails is left for later.
  * → [{ q, r }] for the paragraphs that came back
  */
-export async function translateParagraphs(paragraphs, to, { onEach = null, gap = 420, stop = null, yieldTo = true } = {}) {
+export async function translateParagraphs(paragraphs, to, { onEach = null, gap = 420, stop = null, yieldTo = true, terms = null, context = true } = {}) {
   const out = [];
-  for (const q of paragraphs) {
+  for (let at = 0; at < paragraphs.length; at++) {
+    const q = paragraphs[at];
     if (stop && stop()) break; // (she has turned the page: what is done is kept, the rest waits for next time)
     if (!q || !q.trim()) continue;
     // A passage she has just asked for goes first: the book waits while one of hers is in flight (never for ever).
@@ -280,7 +292,8 @@ export async function translateParagraphs(paragraphs, to, { onEach = null, gap =
       for (let attempt = 0; attempt < 3 && !r; attempt++) {
         if (attempt) await new Promise((ok) => setTimeout(ok, 2000 * attempt));
         try {
-          r = await onlineTranslate(q, to);
+          const near = context ? { before: paragraphs[at - 1] || '', after: paragraphs[at + 1] || '' } : {};
+          r = await onlineTranslate(q, to, { ...near, terms });
         } catch (err) {
           if (attempt === 2) return out; // (no more requests to a service that is not answering)
         }
