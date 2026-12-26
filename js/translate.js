@@ -43,6 +43,7 @@ export function geminiKey() {
 }
 
 export function setGeminiKey(key) {
+  refusedKey = '';
   const v = String(key || '').trim();
   try {
     if (v) localStorage.setItem(KEY_NAME, v);
@@ -54,10 +55,14 @@ export function setGeminiKey(key) {
 // (the model names Google has used for the free tier; the first that answers is the one that works today)
 const MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
 
+// A key Google has refused is not asked again in this session: one wrong key would otherwise cost three refused
+// requests before every single block, which is the difference between a page in ten seconds and a page in a minute.
+let refusedKey = '';
+
 /** A translation through her key. → the words, or null when there is no key or Google says no. */
 async function geminiTranslate(text, to) {
   const key = geminiKey();
-  if (!key) return null;
+  if (!key || key === refusedKey) return null;
   const lang = LANGS.find((l) => l.k === to);
   const ask = `Translate into ${lang ? lang.name : to}. Reply with the translation alone: no notes, no quotation marks.\n\n${text}`;
   for (const model of MODELS) {
@@ -67,6 +72,10 @@ async function geminiTranslate(text, to) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: ask }] }], generationConfig: { temperature: 0 } }),
       });
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        refusedKey = key; // (the key itself is not accepted: the free service from here on)
+        return null;
+      }
       if (!res.ok) continue;
       const body = await res.json();
       const parts = (body.candidates && body.candidates[0] && body.candidates[0].content && body.candidates[0].content.parts) || [];
