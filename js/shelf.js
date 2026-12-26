@@ -423,7 +423,9 @@ export class Shelf {
     // plate (the bookcase). They are fixed to a plank's edge: with no plank there are none (the shelves are still
     // in Arrange's list), and the books on no shelf of yours never get a plate.
     const labelled = this.plankStyle !== 'none';
-    if (labelled && row.sections && (row.sections.length > 1 || row.editableSections)) {
+    // a named section keeps its name whether or not there is a plank to stand it on, and an empty one keeps it too:
+    // "Status" is only useful if she can see all four shelves, not only the ones with books on them
+    if (row.sections && (row.sections.length > 1 || row.editableSections)) {
       row.sections.forEach((s, i) => {
         if (!s.label) return; // a shelf's books outside any section stand first, unlabelled
         const m = makeLabel(labelText(s.label), LABEL_H);
@@ -852,7 +854,23 @@ export class Shelf {
     const below = app.reader && app.reader.isOpen ? 0.55 : caseMoving || app.width > app.height ? 1.7 : 0.55;
     const visible = rel > -0.55 && rel < below;
     this.updateDeco(row, rowY, visible);
-    if (!n) return false;
+    if (!n) {
+      // an empty shelf with named sections: with no books to stand their names under, lay them side by side
+      const d0 = row.deco;
+      if (d0 && d0.labels.length) {
+        const reading0 = !!(this.app.reader && this.app.reader.isOpen);
+        const yL0 = rowY + BASE_Y - (d0.plank ? d0.plank.userData.thickness : 1.3) / 2;
+        let total = 0;
+        for (const m of d0.labels) total += m.userData.width + 0.4;
+        let cur = -total / 2;
+        for (const m of d0.labels) {
+          m.position.set(cur + m.userData.width / 2, yL0, FRONT_Z + 0.03);
+          m.visible = visible && !reading0;
+          cur += m.userData.width + 0.4;
+        }
+      }
+      return false;
+    }
     let moving = false;
     if (current) {
       const before = row.p;
@@ -945,14 +963,49 @@ export class Shelf {
     if (d && d.labels.length) {
       const yL = rowY + BASE_Y - (d.plank ? d.plank.userData.thickness : 1.3) / 2;
       const placed = [];
+      // with no books at all there is nothing to stand an empty section's name under: lay the names out side by side
+      const allEmpty = row.sections.every((s) => s.to <= s.from);
+      const spread = new Map();
+      if (allEmpty) {
+        let total = 0;
+        for (const m of d.labels) total += m.userData.width + 0.4;
+        let cur = -total / 2;
+        for (const m of d.labels) {
+          spread.set(m, cur + m.userData.width / 2);
+          cur += m.userData.width + 0.4;
+        }
+      }
+      const taken = []; // where the names already stand, so an empty shelf's name never lands on another's
       d.labels.forEach((m) => {
         const s = row.sections[m.userData.tab.section];
-        if (!s || s.to <= s.from) return void (m.visible = false);
-        const a = row.entries[s.from];
-        const b = row.entries[s.to - 1];
-        const x0 = a.x - a.footprint / 2;
-        const x1 = b.x + b.footprint / 2;
-        let mid = (x0 + x1) / 2;
+        if (!s) return void (m.visible = false);
+        let mid;
+        if (s.to <= s.from) {
+          // an empty shelf still gets its name, under where its books would stand
+          if (spread.has(m)) mid = spread.get(m);
+          else {
+            const prev = s.from > 0 ? row.entries[s.from - 1] : null;
+            const next = row.entries[s.to] || null;
+            if (prev && next) mid = (prev.x + prev.footprint / 2 + next.x - next.footprint / 2) / 2;
+            else if (prev) mid = prev.x + prev.footprint / 2 + SECTION_GAP / 2;
+            else if (next) mid = next.x - next.footprint / 2 - SECTION_GAP / 2;
+            else mid = 0;
+          }
+        } else {
+          const a = row.entries[s.from];
+          const b = row.entries[s.to - 1];
+          const x0 = a.x - a.footprint / 2;
+          const x1 = b.x + b.footprint / 2;
+          mid = (x0 + x1) / 2;
+        }
+        // two empty shelves with the same neighbour would stand their names in the same place: step to the right
+        const half = m.userData.width / 2;
+        for (let guard = 0; guard < 12; guard++) {
+          const hit = taken.find((t) => mid - half < t.r + 0.35 && mid + half > t.l - 0.35);
+          if (!hit) break;
+          mid = hit.r + 0.35 + half;
+        }
+        taken.push({ l: mid - half, r: mid + half });
         // the shelf's name plate (at the screen's left edge) keeps its place: a label reaching under it slides
         // right while it can stay under its own books, and steps aside when it can't
         const pl = d.plate && d.plate.visible ? d.plate : null;
