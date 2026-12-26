@@ -1277,7 +1277,16 @@ class App {
   // ================================================================= input
   bindInput() {
     const c = this.canvas;
-    window.addEventListener('resize', () => this.resize());
+    // (a rotation arrives as a burst of resize events, and a fit per event is a fit per frame of the animation: one
+    //  fit, on the next frame after the last event, is what a rotation needs)
+    let resizing = 0;
+    window.addEventListener('resize', () => {
+      if (resizing) return;
+      resizing = requestAnimationFrame(() => {
+        resizing = 0;
+        this.resize();
+      });
+    });
     // moved to another screen: the same size, but other pixels
     const watch = () =>
       matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => (this.resize(), watch()), { once: true });
