@@ -3485,6 +3485,31 @@ body[data-mode='reading'] #ledge {
    An aged sheet with a lapis and gold frame, a mihrab arch holding the title, and the week as seven candles on a
    shelf. The illumination stays at the edges: the figures are set plainly in the app's own ink, in Amiri (bundled,
    so it works with no connection), and the gold that is only ornament is not used for anything that must be read. */
+
+@font-face {
+  font-family: 'Thmanyah Serif Text';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/thmanyah-serif-text-regular.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
+@font-face {
+  font-family: 'Thmanyah Serif Text';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../fonts/thmanyah-serif-text-bold.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
+@font-face {
+  font-family: 'Thmanyah Serif Display';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/thmanyah-serif-display-regular.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
 @font-face {
   font-family: 'Amiri';
   font-style: normal;
@@ -3543,7 +3568,7 @@ body[data-mode='reading'] #ledge {
   padding: 10px;
   border-radius: 3px;
   color: var(--ink);
-  font-family: 'Amiri', 'Folio Serif', Georgia, serif;
+  font-family: 'Thmanyah Serif Text', 'Thmanyah Serif Text', 'Amiri', 'Folio Serif', Georgia, serif;
   background:
     radial-gradient(90% 60% at 20% 0%, rgba(255, 252, 240, 0.85), rgba(255, 252, 240, 0) 70%),
     radial-gradient(70% 50% at 85% 100%, rgba(120, 92, 52, 0.1), rgba(120, 92, 52, 0) 70%),
@@ -3601,7 +3626,7 @@ body[data-mode='reading'] #ledge {
 }
 .ms-title h1 {
   margin: 0;
-  font: 400 26px/1.15 'Amiri', 'Folio Serif', Georgia, serif;
+  font: 400 26px/1.15 'Thmanyah Serif Text', 'Thmanyah Serif Text', 'Amiri', 'Folio Serif', Georgia, serif;
   color: var(--vermilion);
   letter-spacing: 0.01em;
 }
@@ -3620,14 +3645,14 @@ body[data-mode='reading'] #ledge {
   top: 58%;
   margin: 0;
   text-align: center;
-  font: 400 23px/1.1 'Amiri', 'Folio Serif', Georgia, serif;
+  font: 400 23px/1.1 'Thmanyah Serif Text', 'Thmanyah Serif Text', 'Amiri', 'Folio Serif', Georgia, serif;
   color: var(--lapis);
   letter-spacing: 0.01em;
   text-shadow: 0 1px 0 rgba(255, 248, 226, 0.55);
 }
 .ms-k {
   margin: 0 0 2px;
-  font: 400 12.5px/1.3 'Amiri', serif;
+  font: 400 12.5px/1.3 'Thmanyah Serif Text', 'Amiri', serif;
   font-variant: small-caps;
   letter-spacing: 0.09em;
   color: color-mix(in srgb, var(--ink) 74%, transparent);
@@ -3679,7 +3704,7 @@ body[data-mode='reading'] #ledge {
   min-width: 0;
 }
 .ms-streak b {
-  font: 700 42px/0.9 'Amiri', 'Folio Serif', Georgia, serif;
+  font: 700 42px/0.9 'Thmanyah Serif Text', 'Thmanyah Serif Text', 'Amiri', 'Folio Serif', Georgia, serif;
   color: var(--vermilion);
   font-variant-numeric: lining-nums;
   letter-spacing: -0.02em;
@@ -3687,13 +3712,13 @@ body[data-mode='reading'] #ledge {
 .ms-streak span {
   display: block;
   white-space: nowrap;
-  font: 400 16px/1.15 'Amiri', serif;
+  font: 400 16px/1.15 'Thmanyah Serif Text', 'Amiri', serif;
   color: var(--ink);
 }
 .ms-streak em {
   display: block;
   margin-top: 3px;
-  font: 400 12.5px/1 'Amiri', serif;
+  font: 400 12.5px/1 'Thmanyah Serif Text', 'Amiri', serif;
   font-style: normal;
   letter-spacing: 0.06em;
   color: color-mix(in srgb, var(--ink) 70%, transparent);
@@ -3709,7 +3734,7 @@ body[data-mode='reading'] #ledge {
 }
 .ms-big {
   margin: 0;
-  font: 400 27px/1.15 'Amiri', 'Folio Serif', Georgia, serif;
+  font: 400 27px/1.15 'Thmanyah Serif Text', 'Thmanyah Serif Text', 'Amiri', 'Folio Serif', Georgia, serif;
   color: var(--ink);
   font-variant-numeric: lining-nums;
 }
@@ -3780,7 +3805,7 @@ body[data-mode='reading'] #ledge {
 .ms-candle .ms-day {
   display: block;
   margin-top: 1px;
-  font: 400 10.5px/1 'Amiri', serif;
+  font: 400 10.5px/1 'Thmanyah Serif Text', 'Amiri', serif;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--ink) 68%, transparent);
@@ -3828,7 +3853,7 @@ body[data-mode='reading'] #ledge {
 }
 .ms-tally {
   margin: 0;
-  font: 400 14px/1.4 'Amiri', serif;
+  font: 400 14px/1.4 'Thmanyah Serif Text', 'Amiri', serif;
   color: color-mix(in srgb, var(--ink) 86%, transparent);
 }
 .ms-tally b {
@@ -3847,14 +3872,14 @@ body[data-mode='reading'] #ledge {
   display: flex;
   align-items: center;
   gap: 6px;
-  font: 400 14px/1 'Amiri', serif;
+  font: 400 14px/1 'Thmanyah Serif Text', 'Amiri', serif;
 }
 .ms-hm input {
   width: 44px;
   height: 44px;
   padding: 0 4px;
   text-align: center;
-  font: 400 19px/1 'Amiri', serif;
+  font: 400 19px/1 'Thmanyah Serif Text', 'Amiri', serif;
   color: var(--ink);
   background: color-mix(in srgb, #fff 55%, transparent);
   border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
@@ -3876,7 +3901,7 @@ body[data-mode='reading'] #ledge {
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
   border-radius: 2px;
-  font: 400 14px/1 'Amiri', serif;
+  font: 400 14px/1 'Thmanyah Serif Text', 'Amiri', serif;
   color: color-mix(in srgb, var(--ink) 84%, transparent);
 }
 .ms-picks button[aria-pressed='true'] {
@@ -3886,12 +3911,12 @@ body[data-mode='reading'] #ledge {
 }
 .ms-book-t {
   margin: 2px 0 0;
-  font: 400 19px/1.2 'Amiri', serif;
+  font: 400 19px/1.2 'Thmanyah Serif Text', 'Amiri', serif;
 }
 .ms-book-a,
 .ms-book-p {
   margin: 2px 0 0;
-  font: 400 13.5px/1.4 'Amiri', serif;
+  font: 400 13.5px/1.4 'Thmanyah Serif Text', 'Amiri', serif;
   color: color-mix(in srgb, var(--ink) 74%, transparent);
 }
 .ms-btn {
@@ -3900,7 +3925,7 @@ body[data-mode='reading'] #ledge {
   padding: 10px 14px;
   border: 1px solid var(--lapis);
   border-radius: 2px;
-  font: 400 16px/1.2 'Amiri', serif;
+  font: 400 16px/1.2 'Thmanyah Serif Text', 'Amiri', serif;
   color: #fdf8ec;
   background: var(--lapis);
 }
@@ -3910,7 +3935,7 @@ body[data-mode='reading'] #ledge {
 .ms-note,
 .ms-brought {
   margin: 8px 0 0;
-  font: 400 12.5px/1.45 'Amiri', serif;
+  font: 400 12.5px/1.45 'Thmanyah Serif Text', 'Amiri', serif;
   color: color-mix(in srgb, var(--ink) 72%, transparent);
 }
 .ms-brought {
