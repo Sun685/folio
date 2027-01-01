@@ -1,5 +1,5 @@
 # Builds an Android APK of Folio with Capacitor, in the cloud.
-# Started by hand with "Run workflow", or by a tag such as android-build-7.
+# Started by hand with "Run workflow", or by a tag such as android-latest.
 # The site is copied into www/ inside the runner, so nothing is added to the repository.
 name: Android
 
@@ -75,6 +75,21 @@ jobs:
           JSON
           npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           npx cap add android
+          cat android/variables.gradle
+
+      # aapt2 unpacks .gz assets and drops the suffix, which would break the
+      # dictionary files the site fetches as dict/*.json.gz. Keep them as they are.
+      - name: Keep .gz assets as they are
+        run: |
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+              androidResources {
+                  noCompress += ["gz"]
+              }
+          }
+          GRADLE
+          tail -8 android/app/build.gradle
 
       - name: Build the debug APK
         run: |
@@ -84,9 +99,11 @@ jobs:
 
       - name: Show the APK
         run: |
-          ls -l android/app/build/outputs/apk/debug/
-          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
-          du -h android/app/build/outputs/apk/debug/app-debug.apk
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          sha256sum "$APK"
+          echo "gz files kept in the APK: $(unzip -l "$APK" | grep -c 'assets/public/.*\.gz$' || true)"
+          unzip -l "$APK" | grep 'assets/public/dict/' | head -5
 
       - uses: actions/upload-artifact@v4
         with:
@@ -112,20 +129,21 @@ jobs:
       - name: Put it on a release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: android-build-${{ github.run_number }}
+          TAG: android-latest
           BUILD: ${{ github.run_number }}
         run: |
           cat > /tmp/notes.md <<'NOTES'
           Folio for Android, debug build __BUILD__
 
-          `Folio-android-debug.apk` installs on Android 7.0 or newer. It is a debug build, so it carries a debug signature and Android will ask you to allow installing from this app the first time.
+          `Folio-android-debug.apk` is the current build. It installs on Android 7.0 or newer. It is a debug build, so it carries a debug signature and Android will ask you to allow installing from this app the first time.
 
           The app is the same Folio site in a WebView: books, marks and notes are kept on the phone, not on a server.
           NOTES
           sed -i "s/__BUILD__/$BUILD/g" /tmp/notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Folio for Android (debug build $BUILD)" --notes-file /tmp/notes.md
             gh release upload "$TAG" assets/Folio-android-debug.apk --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Folio Android build $BUILD" --notes-file /tmp/notes.md --latest=false assets/Folio-android-debug.apk
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Folio for Android (debug build $BUILD)" --notes-file /tmp/notes.md --latest=false assets/Folio-android-debug.apk
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size)")'
