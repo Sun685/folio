@@ -41,7 +41,8 @@
 .sf-b[hidden]{display:none}
 
 #snip-marks [data-snip]{padding:0;border-radius:3px}
-#snip-frame .sf-pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:3px;pointer-events:none;-webkit-user-drag:none}
+#snip-frame .sf-pic{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;-webkit-user-drag:none;will-change:transform}
 #snip-frame .sf-pic[hidden]{display:none}
 
 @media (max-width:360px){#note-edit{min-width:0}#ne-bar{gap:4px}.ne-inks{gap:3px}.ne-ink{width:16px;height:16px}#ne-size{min-width:24px;max-width:46px}.ne-b{width:28px;height:28px}}
+.sf-b:disabled{opacity:.45}
