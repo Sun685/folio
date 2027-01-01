@@ -71,6 +71,7 @@ export class NotesUI {
       <div class="sheet-in" role="dialog" aria-modal="true" aria-label="Note">
         <div class="sheet-head"><h2 id="note-title">New note</h2><button type="button" class="ib" id="note-close" aria-label="Close"></button></div>
         <p class="sheet-quote" id="note-quote" hidden dir="auto"></p>
+        <img class="sheet-pic" id="note-pic" alt="" hidden>
         <textarea id="note-text" dir="auto" rows="5" placeholder="Write what you think…" autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
         <div class="note-margin">
           <label class="margin-pick"><input type="checkbox" id="note-hand"><span>Write it on the page, in a hand</span></label>
@@ -235,12 +236,56 @@ export class NotesUI {
       return;
     }
     if (this.rec) return this.toggleRecording(); // (already recording: the button stops it)
-    // already in a note on this page: another recording joins it rather than starting the note over
+    // (no sheet and no box: a small capsule with the time and the wave, the book still in front of her)
     const here = r.pageHere();
     if (this.noteSheet && !this.noteSheet.hidden && this.editing && this.editing.page === here) return this.toggleRecording();
-    this.openNote({ page: here, u: 0.5, v: 0.5 });
-    await new Promise((ok) => setTimeout(ok, 240)); // (the sheet has to be up before the microphone is asked for)
-    this.toggleRecording();
+    this.editing = { page: here, u: 0.5, v: 0.5, text: '', hand: false, handSize: 'm', handWhere: 'tap' };
+    this.voices = [];
+    this.showCapsule();
+    await this.toggleRecording();
+  }
+
+  /** The capsule while she records: the time running, a wave, and one way to stop. Nothing covers the page. */
+  showCapsule() {
+    if (!this.cap) {
+      const el = document.createElement('div');
+      el.id = 'rec-cap';
+      el.hidden = true;
+      el.innerHTML = '<span class="rc-dot" aria-hidden="true"></span><span class="rc-time">0:00</span><span class="rc-wave" aria-hidden="true"></span><button type="button" class="rc-stop">Stop</button>';
+      document.body.appendChild(el);
+      el.querySelector('.rc-stop').addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.stopRecording();
+      });
+      this.cap = el;
+    }
+    this.cap.hidden = false;
+    this.cap.querySelector('.rc-time').textContent = '0:00';
+    this.cap.querySelector('.rc-wave').innerHTML = '<i></i>'.repeat(14);
+  }
+
+  /** A recording made with the capsule: kept on the page at once, with no sheet to fill in afterwards. */
+  async saveVoiceOnly() {
+    const r = this.app.reader;
+    const d = this.editing || {};
+    const v = (this.voices || []).find((x) => !x.id);
+    if (!v || !r || !r.isOpen || !r.meta) return;
+    const now = Date.now();
+    const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    try {
+      await store.putVoice({ id, bookId: r.meta.id, page: d.page, quote: '', u: d.u, v: d.v, ms: v.ms, mime: v.mime, bytes: v.bytes, madeAt: now, blob: v.blob });
+    } catch (err) {
+      this.toast('No room left on this device: that recording could not be saved.', 7000);
+      return;
+    }
+    v.id = id;
+    const ids = (this.voices || []).map((x) => x.id).filter(Boolean);
+    await store.putNote({ id: newId(), bookId: r.meta.id, page: d.page, text: '', hand: false, madeAt: now, changedAt: now, voiceIds: ids, voiceId: ids[0] });
+    this.voices = [];
+    this.editing = null;
+    this.forgetNotes();
+    this.afterNotesChanged(d.page);
+    this.toast('Voice note kept', 1800);
   }
 
   /** The microphone, once: asked for the first time she records, and a refusal is said out loud rather than swallowed. */
@@ -320,6 +365,12 @@ export class NotesUI {
     this.voices = this.voices || [];
     this.voices.push({ blob: out.blob, ms, mime: out.type, bytes: out.blob.size, page: at.page });
     this.sayRecording('', 0);
+    // (made from the tray: it goes straight onto the page, and the capsule goes away)
+    if (this.cap && !this.cap.hidden) {
+      this.cap.hidden = true;
+      await this.saveVoiceOnly();
+      return;
+    }
     this.renderVoices();
     $('note-rec').textContent = 'Record another';
   }
@@ -333,6 +384,11 @@ export class NotesUI {
   }
 
   sayRecording(text, ms) {
+    if (this.cap && !this.cap.hidden) {
+      const t = this.cap.querySelector('.rc-time');
+      const s = Math.max(0, Math.floor((ms || 0) / 1000));
+      if (t) t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
     const el = $('note-rec-state');
     if (!el) return;
     el.textContent = text;
@@ -762,7 +818,8 @@ export class NotesUI {
       bookId: draft.bookId || (r0.isOpen ? r0.meta.id : null),
       page: draft.page ?? 1,
       quote: draft.quote || '',
-      text: draft.text || '',
+      // (a snip used to be saved with a scissors as its words: it has none of its own, so it opens empty)
+      text: draft.snip && String(draft.text || '').trim() === '✂️' ? '' : draft.text || '',
       u: draft.u,
       v: draft.v,
       madeAt: draft.madeAt,
@@ -785,12 +842,26 @@ export class NotesUI {
       return;
     }
     this.editing = d;
+    // (no sheet: a note is edited where it stands, or in a slim bar when it is turned down the margin)
+    return this.editInPlace(d);
+    /* eslint-disable no-unreachable */
     const r = this.app.reader;
     const name = r.isOpen ? r.pageName(d.page) : String(d.page);
     $('note-title').textContent = d.id ? `Note · page ${name}` : `New note · page ${name}`;
     const q = $('note-quote');
     q.hidden = !d.quote;
     q.textContent = d.quote ? `“${d.quote}”` : '';
+    // (a snip opens on the picture she took: that is what it is, and what she came to look at)
+    const pic = $('note-pic');
+    if (pic) {
+      if (draft.snip && draft.img) {
+        pic.src = draft.img;
+        pic.hidden = false;
+      } else {
+        pic.hidden = true;
+        pic.removeAttribute('src');
+      }
+    }
     $('note-text').value = d.text;
     this.voices = [];
     this.voiceGone = [];
@@ -843,8 +914,178 @@ export class NotesUI {
     setTimeout(() => $('note-text').focus(), 80);
   }
 
+  // ---------------------------------------------------------------- no sheet: the note, edited where it stands
+  /** The field and the small bar, made once. */
+  makeEditBox() {
+    const box = document.createElement('div');
+    box.id = 'note-edit';
+    box.hidden = true;
+    box.innerHTML = `
+      <textarea id="ne-text" rows="2" placeholder="Write what you think…" dir="auto" autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
+      <div id="ne-bar">
+        <span class="ne-inks" role="group" aria-label="Ink colour"></span>
+        <input type="range" id="ne-size" min="0" max="2" step="1" value="1" aria-label="How large">
+        <button type="button" class="ne-b" data-ne="rec" aria-label="Record a voice note"></button>
+        <button type="button" class="ne-b" data-ne="del" aria-label="Delete this note"></button>
+        <button type="button" class="ne-b done" data-ne="done" aria-label="Done">Done</button>
+      </div>`;
+    document.body.appendChild(box);
+    this.editBox = box;
+    box.querySelector('[data-ne="rec"]').innerHTML = ICON.voice;
+    box.querySelector('[data-ne="del"]').innerHTML = ICON.close;
+    const inks = box.querySelector('.ne-inks');
+    inks.innerHTML = INKS.map(([key, rgb, name]) => `<button type="button" class="ne-ink" data-ne-ink="${key}" aria-label="${name}" title="${name}" style="--ink:rgb(${rgb.join(',')})"></button>`).join('');
+    inks.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ne-ink]');
+      if (!b || !this.editing) return;
+      const found = INKS.find((i) => i[0] === b.dataset.neInk);
+      this.editing.handC = found ? found[1].slice() : null;
+      for (const x of inks.querySelectorAll('[data-ne-ink]')) x.setAttribute('aria-pressed', String(x === b));
+      this.relayEdit();
+    });
+    $('ne-size').addEventListener('input', () => {
+      if (!this.editing) return;
+      const i = Math.max(0, Math.min(2, Math.round(+$('ne-size').value || 0)));
+      this.editing.handSize = i === 2 ? 'l' : i === 1 ? 'm' : 's';
+      this.relayEdit();
+    });
+    $('ne-text').addEventListener('input', () => {
+      if (!this.editing) return;
+      this.editing.text = $('ne-text').value;
+      clearTimeout(this.editT);
+      this.editT = setTimeout(() => this.relayEdit(), 320);
+    });
+    $('ne-text').addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') this.finishEdit();
+    });
+    box.querySelector('#ne-bar').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ne]');
+      if (!b) return;
+      if (b.dataset.ne === 'done') this.finishEdit();
+      else if (b.dataset.ne === 'del') this.deleteEditingNote();
+      else if (b.dataset.ne === 'rec') this.recordHere();
+    });
+    return box;
+  }
+
+  /** Opened on a note: inline over its own words, or in the slim bar when it is turned down a margin. */
+  editInPlace(d) {
+    const r = this.app.reader;
+    if (!r || !r.isOpen || r.phase !== 'reading') {
+      this.toast('Open a book first', 2200);
+      this.editing = null;
+      return;
+    }
+    const box = this.editBox || this.makeEditBox();
+    const turned = d.handWhere === 'right' || d.handWhere === 'left';
+    const inline = !turned && this.placeInline(d);
+    box.dataset.mode = inline ? 'inline' : 'bar';
+    // (a note opened from the list may stand on another page: go there, then set the field over it)
+    if (!inline && !turned && d.page && r.pageHere() !== d.page) {
+      r.goToPage(d.page);
+      setTimeout(() => {
+        if (this.editing !== d) return;
+        box.dataset.mode = this.placeInline(d) ? 'inline' : 'bar';
+        this.placeEditor();
+      }, 700);
+    }
+    $('ne-text').value = d.text || '';
+    const i = d.handSize === 'l' ? 2 : d.handSize === 's' ? 0 : 1;
+    $('ne-size').value = String(i);
+    const inks = box.querySelector('.ne-inks');
+    for (const x of inks.querySelectorAll('[data-ne-ink]')) {
+      const found = INKS.find((q) => q[0] === x.dataset.neInk);
+      const same = found && d.handC && found[1].every((v, k) => v === d.handC[k]);
+      x.setAttribute('aria-pressed', String(!!same));
+    }
+    box.querySelector('[data-ne="del"]').hidden = !d.id;
+    box.hidden = false;
+    this.placeEditor();
+    setTimeout(() => {
+      const t = $('ne-text');
+      t.focus({ preventScroll: true });
+      t.setSelectionRange(t.value.length, t.value.length);
+    }, 60);
+  }
+
+  /** The field over the note's own block, if that block is on the screen now. */
+  placeInline(d) {
+    const r = this.app.reader;
+    if (!r || !r.ink || !r.pagePx) return false;
+    const list = (r.ink.hand && r.ink.hand.get(d.page)) || [];
+    const st = list.find((x) => (x.note || '') === d.id);
+    if (!st) return false;
+    const b = hand.handBox(st, (r.meta && r.meta.aspect) || 0.72);
+    const pts = [[b.u0, b.v0], [b.u0 + b.w, b.v0], [b.u0, b.v0 + b.h], [b.u0 + b.w, b.v0 + b.h]].map(([u, v]) => r.pagePx(d.page, u, v));
+    if (pts.some((q) => !q)) return false;
+    const x0 = Math.min(...pts.map((q) => q[0]));
+    const x1 = Math.max(...pts.map((q) => q[0]));
+    const y0 = Math.min(...pts.map((q) => q[1]));
+    const y1 = Math.max(...pts.map((q) => q[1]));
+    this.editAt = { x: x0 - 6, y: y0 - 6, w: Math.max(160, x1 - x0 + 12) };
+    return true;
+  }
+
+  placeEditor() {
+    const box = this.editBox;
+    if (!box || box.hidden || !this.editing) return;
+    // (it follows the note as the page moves; the last good spot is kept while its leaf is not lying there)
+    if (box.dataset.mode === 'inline') this.placeInline(this.editing);
+    if (box.dataset.mode === 'inline' && this.editAt) {
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      // (never narrower than the bar it carries, and never off the screen: the field is set over the note, then pushed in)
+      const w = Math.min(Math.max(this.editAt.w, 292), W - 16);
+      box.style.left = `${Math.round(Math.max(8, Math.min(this.editAt.x, W - w - 8)))}px`;
+      box.style.top = `${Math.round(Math.max(8, Math.min(this.editAt.y, H - 190)))}px`;
+      box.style.width = `${Math.round(w)}px`;
+      box.style.right = 'auto';
+      box.style.bottom = 'auto';
+    } else {
+      box.style.left = '8px';
+      box.style.right = '8px';
+      box.style.width = 'auto';
+      box.style.top = 'auto';
+      box.style.bottom = 'calc(var(--b) + 10px)';
+    }
+  }
+
+  /** What she typed, as the note it is: the writing on the page follows as she goes. */
+  async relayEdit() {
+    const d = this.editing;
+    if (!d) return;
+    const now = Date.now();
+    const note = { ...d, id: d.id || newId(), text: ($('ne-text').value || '').trim(), madeAt: d.madeAt || now, changedAt: now };
+    if (!note.text) return; // (empty while she is still thinking: nothing is thrown away until she is done)
+    d.id = note.id;
+    await store.putNote(note);
+    this.forgetNotes();
+    await this.syncHand();
+    this.placeNoteDots();
+    this.placeSnips();
+  }
+
+  /** Done: the note is kept if it says anything, and the field goes. */
+  async finishEdit() {
+    const d = this.editing;
+    if (!d) return this.closeNote();
+    const text = ($('ne-text').value || '').trim();
+    const had = !!d.id;
+    if (!text && had) {
+      await store.deleteNote(d.id);
+      this.forgetNotes();
+      this.afterNotesChanged(d.page);
+    } else if (text) {
+      await this.relayEdit();
+    }
+    this.closeNote();
+  }
+
   closeNote() {
     this.editing = null;
+    clearTimeout(this.editT);
+    if (this.editBox) this.editBox.hidden = true;
     this.spotFor = null;
     if (this.app.reader) this.app.reader.spotPicking = false;
     document.documentElement.classList.remove('spot-picking');
@@ -1174,6 +1415,21 @@ export class NotesUI {
   }
 
   /** What the frame holds goes: a note's writing and the recordings it carried, or the arrow she drew. */
+  /** Delete from the bar under the note she is editing. */
+  async deleteEditingNote() {
+    const d = this.editing;
+    if (!d || !d.id) return this.closeNote();
+    const r = this.app.reader;
+    const before = r && r.meta ? await this.writtenNotes(r.meta.id) : [];
+    const gone = before.find((n) => n.id === d.id);
+    await store.deleteNote(d.id);
+    for (const v of voiceIdsOf(gone)) await store.deleteVoice(v).catch(() => {});
+    this.forgetNotes();
+    this.closeNote();
+    this.afterNotesChanged(d.page);
+    this.toast('Note deleted', 1600);
+  }
+
   async deleteSelectedNote() {
     const pick = this.pickedNote;
     const r = this.app.reader;
@@ -1271,6 +1527,7 @@ export class NotesUI {
   /** Every snip on the pages in view, as a thin bordered box round the part of the page it took. The box is the mark:
    *  pressing it offers the three things she asked for, and nothing else. */
   async placeSnips() {
+    if (this.snipFrame && !this.snipFrame.hidden) this.drawSnipFrame();
     const box = this.snipBoxes;
     if (!box) return;
     const r = this.app.reader;
@@ -1289,7 +1546,7 @@ export class NotesUI {
       return;
     }
     box.hidden = false;
-    const key = `${r.meta.id}|${pages.join(',')}|${here.length}|${r.zoom.toFixed(3)}|${r.pan.x.toFixed(2)},${r.pan.y.toFixed(2)}|${r.side}`;
+    const key = `${r.meta.id}|${pages.join(',')}|${here.map((n) => n.id + (n.img ? 'p' : '') + n.snip.x0.toFixed(3) + n.snip.y0.toFixed(3)).join('.')}|${r.zoom.toFixed(3)}|${r.pan.x.toFixed(2)},${r.pan.y.toFixed(2)}|${r.side}`;
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     const parts = [];
@@ -1302,10 +1559,116 @@ export class NotesUI {
       const bx = Math.max(...pts.map((q) => q[0]));
       const by = Math.max(...pts.map((q) => q[1]));
       if (bx - ax < 8 || by - ay < 8) return;
-      parts.push(`<button type="button" data-snip="${i}" style="left:${Math.round(ax)}px;top:${Math.round(ay)}px;width:${Math.round(bx - ax)}px;height:${Math.round(by - ay)}px" aria-label="${esc(`A snip on page ${r.pageName(n.page)}`)}"></button>`);
+      // (the snip shows the picture she took, cropped from the page: never an empty box, never a scissors)
+      const pic = n.img ? `<img src="${esc(n.img)}" alt="" draggable="false">` : '';
+      parts.push(`<button type="button" class="snip-box${pic ? ' with-pic' : ''}" data-snip="${i}" style="left:${Math.round(ax)}px;top:${Math.round(ay)}px;width:${Math.round(bx - ax)}px;height:${Math.round(by - ay)}px" aria-label="${esc(`A snip on page ${r.pageName(n.page)}`)}">${pic}</button>`);
     });
     box.innerHTML = parts.join('');
-    for (const b of box.querySelectorAll('[data-snip]')) b.addEventListener('click', () => this.openSnipMenu(here[+b.dataset.snip]));
+    for (const b of box.querySelectorAll('[data-snip]')) b.addEventListener('click', () => this.openSnipFrame(here[+b.dataset.snip]));
+  }
+
+  /** A snip, picked: its own frame on the page with handles to stretch or shrink it against the book, and two small
+   *  buttons under it — edit and delete. Nothing else comes up, and the book stays where it was. */
+  openSnipFrame(n) {
+    const r = this.app.reader;
+    if (!n || !r || !r.meta) return;
+    this.snipPicked = n;
+    let f = this.snipFrame;
+    if (!f) {
+      f = document.createElement('div');
+      f.id = 'snip-frame';
+      f.hidden = true;
+      f.innerHTML = `<span class="sf-h" data-h="nw"></span><span class="sf-h" data-h="ne"></span>
+        <span class="sf-h" data-h="sw"></span><span class="sf-h" data-h="se"></span>
+        <div class="sf-btns">
+          <button type="button" class="sf-b" data-snip-do="edit">Edit</button>
+          <button type="button" class="sf-b" data-snip-do="del">Delete</button>
+          <button type="button" class="sf-b" data-snip-do="pic">Make the picture</button>
+        </div>`;
+      document.body.appendChild(f);
+      this.snipFrame = f;
+      f.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-snip-do]');
+        if (!b) return;
+        const picked = this.snipPicked;
+        this.hideSnipFrame();
+        this.snipAction(b.dataset.snipDo, picked);
+      });
+      for (const h of f.querySelectorAll('.sf-h')) {
+        h.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.dragSnipHandle(h.dataset.h, e);
+        });
+      }
+    }
+    f.querySelector('[data-snip-do="pic"]').hidden = !!n.img;
+    f.hidden = false;
+    this.drawSnipFrame();
+  }
+
+  drawSnipFrame() {
+    const f = this.snipFrame;
+    const n = this.snipPicked;
+    const r = this.app.reader;
+    if (!f || !n || !r || !r.pagePx) return;
+    const { x0, y0, x1, y1 } = n.snip;
+    const pts = [[x0, 1 - y0], [x1, 1 - y0], [x0, 1 - y1], [x1, 1 - y1]].map(([u, v]) => r.pagePx(n.page, u, v));
+    if (pts.some((q) => !q)) {
+      f.hidden = true;
+      return;
+    }
+    const ax = Math.min(...pts.map((q) => q[0]));
+    const ay = Math.min(...pts.map((q) => q[1]));
+    const bx = Math.max(...pts.map((q) => q[0]));
+    const by = Math.max(...pts.map((q) => q[1]));
+    f.style.left = `${Math.round(ax)}px`;
+    f.style.top = `${Math.round(ay)}px`;
+    f.style.width = `${Math.round(Math.max(16, bx - ax))}px`;
+    f.style.height = `${Math.round(Math.max(16, by - ay))}px`;
+    // (the two buttons hang clear of the snip: under it, or above it when there is no room below)
+    f.classList.toggle('below', by + 52 > window.innerHeight);
+    f.classList.toggle('in', bx + 96 > window.innerWidth);
+  }
+
+  /** A handle, dragged: the snip's own corners move on the page, and the picture is cut again when she lets go. */
+  dragSnipHandle(which, e) {
+    const r = this.app.reader;
+    const n = this.snipPicked;
+    if (!r || !n) return;
+    const move = (ev) => {
+      const uv = r.spotOn ? r.spotOn(n.page, ev.clientX, ev.clientY) : null;
+      if (!uv) return;
+      const [u, v] = uv;
+      const s = { ...n.snip };
+      if (which.includes('w')) s.x0 = Math.min(clamp(u, 0, 1), s.x1 - 0.02);
+      if (which.includes('e')) s.x1 = Math.max(clamp(u, 0, 1), s.x0 + 0.02);
+      if (which.includes('n')) s.y1 = Math.max(clamp(v, 0, 1), s.y0 + 0.02);
+      if (which.includes('s')) s.y0 = Math.min(clamp(v, 0, 1), s.y1 - 0.02);
+      n.snip = s;
+      this.drawSnipFrame();
+      if (this.snipBoxes) this.snipBoxes.dataset.key = ''; // (the border follows the handles, not the old corners)
+      this.placeSnips();
+    };
+    const up = async () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      try {
+        await store.putNote({ ...n, snip: n.snip, changedAt: Date.now() });
+      } catch {}
+      this.forgetNotes();
+      window.folio.snip?.pictureFor?.(n, true);
+      this.afterNotesChanged(n.page);
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+
+  hideSnipFrame() {
+    if (this.snipFrame) this.snipFrame.hidden = true;
+    this.snipPicked = null;
   }
 
   /** What a press on a snip's box offers: delete it, add a note to it, or edit it. */
@@ -1381,7 +1744,7 @@ export class NotesUI {
             ${n.snip && n.img ? `<img class="snip-img" src="${esc(n.img)}" alt="" draggable="false">` : ''}
             ${n.snip && n.title ? `<b class="snip-title" dir="auto">${esc(n.title)}</b>` : ''}
             ${n.quote ? `<q dir="auto">${esc(n.quote.length > 160 ? n.quote.slice(0, 157) + '…' : n.quote)}</q>` : ''}
-            <span class="t" dir="auto">${n.hand ? ICON.mark + ' ' : ''}${voiceIdsOf(n).length ? ICON.voice + ' ' : ''}${esc(n.snip && n.text === '✂️' ? '' : n.text)}</span>
+            <span class="t" dir="auto">${n.hand ? ICON.mark + ' ' : ''}${voiceIdsOf(n).length ? ICON.voice + ' ' : ''}${esc(n.snip && String(n.text || '').trim() === '✂️' ? '' : n.text)}</span>
             <span class="n">${esc(r.isOpen ? r.pageName(n.page) : n.page)}</span><span class="when">${whenMade(n.madeAt)}</span></button></li>`
         );
       })
