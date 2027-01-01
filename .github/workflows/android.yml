@@ -77,33 +77,38 @@ jobs:
           npx cap add android
           cat android/variables.gradle
 
-      # aapt2 unpacks .gz assets and drops the suffix, which would break the
-      # dictionary files the site fetches as dict/*.json.gz. Keep them as they are.
-      - name: Keep .gz assets as they are
-        run: |
-          cat >> android/app/build.gradle <<'GRADLE'
-
-          android {
-              androidResources {
-                  noCompress += ["gz"]
-              }
-          }
-          GRADLE
-          tail -8 android/app/build.gradle
-
       - name: Build the debug APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
+      # aapt2 unpacks every .gz asset and drops the suffix (no Gradle option turns
+      # that off), but the site asks for dict/*.json.gz. Put those files back as
+      # they are, drop the unpacked copies, and sign the APK again.
+      - name: Keep the .gz dictionary files as they are
+        run: |
+          BT="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          APK="$PWD/android/app/build/outputs/apk/debug/app-debug.apk"
+          zip -q -d "$APK" 'assets/public/dict/*.json' 'assets/public/dict/*/*.json' || true
+          rm -rf /tmp/stage && mkdir -p /tmp/stage/assets/public
+          cp -r www/dict /tmp/stage/assets/public/
+          ( cd /tmp/stage && zip -q -0 -r "$APK" assets/public/dict )
+          "$BT/zipalign" -f -p 4 "$APK" /tmp/folio-aligned.apk
+          "$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+            --key-pass pass:android --ks-key-alias androiddebugkey /tmp/folio-aligned.apk
+          mv /tmp/folio-aligned.apk "$APK"
+          echo "gz files in the APK: $(unzip -l "$APK" | grep -c '\.gz$' || true)"
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+
       - name: Show the APK
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           ls -l "$APK"
           sha256sum "$APK"
-          echo "gz files kept in the APK: $(unzip -l "$APK" | grep -c 'assets/public/.*\.gz$' || true)"
           unzip -l "$APK" | grep 'assets/public/dict/' | head -5
+          echo "web files in the APK: $(unzip -l "$APK" | grep -c 'assets/public/' || true)"
 
       - uses: actions/upload-artifact@v4
         with:
