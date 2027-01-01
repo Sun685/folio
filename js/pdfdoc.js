@@ -233,7 +233,7 @@ export function insetPage(canvas, margin) {
   return out;
 }
 
-export async function renderPageToCanvas(doc, pageNum, boxW, boxH, { background = '#ffffff', press = null, part = null, wanted = null } = {}) {
+export async function renderPageToCanvas(doc, pageNum, boxW, boxH, { background = '#ffffff', press = null, part = null, wanted = null, keepPage = false } = {}) {
   const page = await doc.getPage(pageNum);
   const vp1 = page.getViewport({ scale: 1 });
   const scale = Math.min(boxW / vp1.width, boxH / vp1.height);
@@ -264,7 +264,8 @@ export async function renderPageToCanvas(doc, pageNum, boxW, boxH, { background 
   canvas.words = all > 0 || lines > 12; // (a scan has a frame or a ground at the most)
   ctx.restore();
   if (!canvas.words) canvas.native = finest(page);
-  page.cleanup();
+  // (a page that was just cut is kept parsed: the next snip on it does not read the whole page again)
+  if (!keepPage) page.cleanup();
   if (part) {
     canvas.piece = { x0: x0 / boxW, y0: y0 / boxH, x1: x1 / boxW, y1: y1 / boxH };
     return canvas;
