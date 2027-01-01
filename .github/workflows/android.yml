@@ -1,0 +1,123 @@
+# Builds an Android APK of Folio with Capacitor, in the cloud.
+# Started by hand with "Run workflow", or by a tag such as android-build-7.
+# The site is copied into www/ inside the runner, so nothing is added to the repository.
+name: Android
+
+on:
+  push:
+    tags: ['android-*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # (the release is written with this repository's own token)
+
+jobs:
+  build:
+    name: APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Capacitor 7 wants Java 21 and Android SDK 35.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android SDK 35
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Copy the site into www/
+        run: |
+          mkdir -p www
+          cp -r index.html js css vendor dict assets fonts icons manifest.webmanifest sw.js www/
+          echo "copied $(find www -type f | wc -l) files"
+          for d in js css vendor dict assets fonts icons; do echo "  www/$d: $(find "www/$d" -type f | wc -l) files"; done
+          test -s www/index.html
+          test -d www/vendor
+          test -d www/dict
+          test -d www/assets
+
+      - name: Make the Capacitor project
+        run: |
+          cat > package.json <<'JSON'
+          {
+            "name": "folio",
+            "version": "1.0.0",
+            "private": true
+          }
+          JSON
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "io.github.sun685.folio",
+            "appName": "Folio",
+            "webDir": "www"
+          }
+          JSON
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+
+      - name: Build the debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Show the APK
+        run: |
+          ls -l android/app/build/outputs/apk/debug/
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+          du -h android/app/build/outputs/apk/debug/app-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: folio-android-debug-apk
+          if-no-files-found: error
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    name: Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: folio-android-debug-apk
+          path: assets
+
+      - name: Name the file
+        run: |
+          cp assets/app-debug.apk assets/Folio-android-debug.apk
+          ls -l assets
+
+      - name: Put it on a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: android-build-${{ github.run_number }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          cat > /tmp/notes.md <<'NOTES'
+          Folio for Android, debug build __BUILD__
+
+          `Folio-android-debug.apk` installs on Android 7.0 or newer. It is a debug build, so it carries a debug signature and Android will ask you to allow installing from this app the first time.
+
+          The app is the same Folio site in a WebView: books, marks and notes are kept on the phone, not on a server.
+          NOTES
+          sed -i "s/__BUILD__/$BUILD/g" /tmp/notes.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" assets/Folio-android-debug.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Folio Android build $BUILD" --notes-file /tmp/notes.md --latest=false assets/Folio-android-debug.apk
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size)")'
