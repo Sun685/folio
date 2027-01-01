@@ -1,5 +1,7 @@
 import * as store from './store.js';
 import { pagePicture } from './capture.js';
+import { renderPageToCanvas } from './pdfdoc.js';
+import { drawStroke } from './ink.js';
 import * as pagestore from './pagestore.js';
 import { zip } from './zip.js';
 
@@ -101,23 +103,20 @@ function arm() {
   cutBtn.setAttribute('aria-pressed', String(!!r.snipArmed));
   window.folio?.ui?.toast?.(r.snipArmed ? 'Drag a box on the page' : 'Scissors put down', 1800);
 }
-/** The page as she sees it, cut where her box is: the reader's own canvas, tint and turn and all, because that is the
- *  page she cut from. (The printed render is white paper with black text, and a crop of it laid on the tinted, turned
- *  page reads as a hole in the paper - so it is not the source.) */
+/** The page under her box, as the canvas has it right now: one frame drawn and read in the same breath (the canvas keeps
+ *  nothing once it is composited). This is the placeholder, not the picture. */
 function screenCrop(note) {
   const app = window.folio;
   const r = R();
   const cv = app && app.canvas;
   if (!cv || !r || !r.pagePx || !app.draw) return null;
   const { x0, y0, x1, y1 } = note.snip;
-  // (the box's corners on the screen, worked out first: the same call the box itself is drawn from)
   const pts = [[x0, 1 - y0], [x1, 1 - y0], [x0, 1 - y1], [x1, 1 - y1]].map(([u, v]) => r.pagePx(note.page, u, v));
   if (pts.some((q) => !q)) return null;
   const ax = Math.min(...pts.map((q) => q[0]));
   const ay = Math.min(...pts.map((q) => q[1]));
   const bx = Math.max(...pts.map((q) => q[0]));
   const by = Math.max(...pts.map((q) => q[1]));
-  // (the canvas counts in its own pixels; the corners are in the page's)
   const k = cv.width / (cv.clientWidth || window.innerWidth);
   const cx = (v) => Math.max(0, Math.min(cv.width, Math.round(v * k)));
   const cy = (v) => Math.max(0, Math.min(cv.height, Math.round(v * k)));
@@ -126,49 +125,83 @@ function screenCrop(note) {
   const sw = Math.max(1, cx(bx) - sx);
   const sh = Math.max(1, cy(by) - sy);
   const out = el('canvas', { width: sw, height: sh });
-  // (the canvas keeps no picture once the frame is composited: one frame is drawn here and read in the same breath,
-  //  with nothing awaited in between, or the read comes back empty)
   app.draw();
   out.getContext('2d').drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
-  window.__snipPicPath = 'screen';
   return out;
 }
 
-/** Whether a picture came back with nothing on it: paper is tinted, so a flat white read is a frame that was not there. */
-function blankish(cv) {
+/** The paper's own colour, taken from the light pixels of the screen crop: the middle of them, so a shadow or a lamp's
+ *  warm patch does not decide it. */
+function paperOf(cv) {
   try {
     const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-    let white = 0;
-    let seen = 0;
-    for (let i = 0; i < d.length; i += 4 * 13) {
-      seen++;
-      if (d[i] > 244 && d[i + 1] > 244 && d[i + 2] > 244) white++;
+    const light = [];
+    for (let i = 0; i < d.length; i += 4 * 5) {
+      const l = (d[i] + d[i + 1] + d[i + 2]) / 3;
+      if (l > 120) light.push([d[i], d[i + 1], d[i + 2], l]);
     }
-    return !seen || white / seen > 0.97;
+    if (!light.length) return [242, 231, 208];
+    light.sort((a, b) => a[3] - b[3]);
+    const pick = light[Math.floor(light.length * 0.75)];
+    return [pick[0], pick[1], pick[2]];
   } catch {
-    return false;
+    return [242, 231, 208];
   }
 }
 
-/** The picture of a snip: the page under her box, as it is on the screen. */
-async function thumbOf(note) {
-  let last = null;
-  for (let i = 0; i < 3; i++) {
-    const out = screenCrop(note);
-    if (out && !blankish(out)) {
-      const blob = await new Promise((ok) => out.toBlob(ok, 'image/jpeg', 0.9));
-      if (!blob) continue;
-      return new Promise((ok) => {
-        const f = new FileReader();
-        f.onload = () => ok(f.result);
-        f.readAsDataURL(blob);
-      });
-    }
-    last = out;
-    // (the page may not be drawn yet - a turn, a zoom, the first frame after opening: a breath, then cut again)
-    await new Promise((ok) => setTimeout(ok, 240));
+/** The picture of a snip, sharp: the printed page at her box only (the page is not rendered whole), coloured with the
+ *  page's own paper so it reads as the page, with her pen on it where she drew. */
+async function sharpCrop(note) {
+  const r = R();
+  const doc = r && r.doc;
+  if (!doc) throw new Error('no page');
+  const { x0, y0, x1, y1 } = note.snip;
+  const page = await doc.getPage(note.page);
+  const vp = page.getViewport({ scale: 1 });
+  const aspect = vp.width && vp.height ? vp.width / vp.height : (r.meta && r.meta.aspect) || 0.72;
+  // (as wide as the box needs to be sharp, and no wider: the page is only drawn once, at this box's size)
+  const W = Math.min(3000, Math.round(1600 / Math.max(0.06, x1 - x0)));
+  const H = Math.round(W / aspect);
+  const t0 = performance.now();
+  const cv = await renderPageToCanvas(doc, note.page, W, H, { part: { x0, y0, x1, y1 }, keepPage: true });
+  if (!cv) throw new Error('blank');
+  window.__snipRender = { ms: Math.round(performance.now() - t0), w: cv.width, h: cv.height };
+  const g = cv.getContext('2d');
+  const paper = note.__paper || [242, 231, 208];
+  // (white x paper = paper: the printed page takes the page's colour, and the words stay black)
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = `rgb(${paper[0]},${paper[1]},${paper[2]})`;
+  g.fillRect(0, 0, cv.width, cv.height);
+  g.globalCompositeOperation = 'source-over';
+  const strokes = r.ink && r.ink.strokesOn ? r.ink.strokesOn(note.page) : null;
+  if (strokes && strokes.length) {
+    g.save();
+    g.translate(-x0 * W, -y0 * H); // (her ink is drawn in the page's own frame: moved into the box's)
+    for (const s of strokes) drawStroke(g, s, W, H);
+    g.restore();
   }
-  throw new Error(last ? 'blank' : 'no page');
+  return cv;
+}
+
+const pictureCache = new Map(); // (by snip and rectangle: the same box is never cut twice)
+
+/** The picture of a snip: sharp, the page's colour, with her ink on it. */
+async function thumbOf(note) {
+  const { x0, y0, x1, y1 } = note.snip;
+  const key = `${note.id}|${x0},${y0},${x1},${y1}`;
+  const held = pictureCache.get(key);
+  if (held) return held;
+  const cv = await sharpCrop(note);
+  const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.92));
+  if (!blob) throw new Error('no picture');
+  const url = await new Promise((ok) => {
+    const f = new FileReader();
+    f.onload = () => ok(f.result);
+    f.readAsDataURL(blob);
+  });
+  pictureCache.clear();
+  pictureCache.set(key, url);
+  return url;
 }
 
 /** The box she drew, as two corners of the page: the snip is kept at once, and the picture follows after it. */
@@ -192,10 +225,7 @@ async function capture(page, box) {
 async function pictureFor(note, force) {
   const t0 = performance.now();
   try {
-    const url = await Promise.race([
-      thumbOf(note),
-      new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000)),
-    ]);
+    const url = await thumbOf(note);
     note.img = url;
     note.changedAt = Date.now();
     await store.putNote(note);
@@ -207,9 +237,24 @@ async function pictureFor(note, force) {
   }
 }
 
+/** What the frame shows at once, before the sharp picture is ready: the page as the screen has it now, and the paper
+ *  colour read from it. */
+async function placeholder(note) {
+  const cv = screenCrop(note);
+  if (!cv) return null;
+  note.__paper = paperOf(cv);
+  const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.85));
+  if (!blob) return null;
+  return new Promise((ok) => {
+    const f = new FileReader();
+    f.onload = () => ok(f.result);
+    f.readAsDataURL(blob);
+  });
+}
+
 function publish() {
   if (!window.folio || !window.folio.reader) return false;
-  window.folio.snip = { arm, boxOn, boxOff, capture, pictureFor };
+  window.folio.snip = { arm, boxOn, boxOff, capture, pictureFor, placeholder };
   return true;
 }
 if (!publish()) {
