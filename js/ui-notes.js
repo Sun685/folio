@@ -1553,7 +1553,7 @@ export class NotesUI {
     const parts = [];
     here.forEach((n, i) => {
       const { x0, y0, x1, y1 } = n.snip;
-      const pts = [[x0, 1 - y0], [x1, 1 - y0], [x0, 1 - y1], [x1, 1 - y1]].map(([u, v]) => r.pagePx(n.page, u, v));
+      const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([u, v]) => r.pagePx(n.page, u, v));
       if (pts.some((q) => !q)) return;
       const ax = Math.min(...pts.map((q) => q[0]));
       const ay = Math.min(...pts.map((q) => q[1]));
@@ -1585,6 +1585,7 @@ export class NotesUI {
         <span class="sf-h" data-h="sw"></span><span class="sf-h" data-h="se"></span>
         <div class="sf-btns">
           <button type="button" class="sf-b" data-snip-do="edit">Edit</button>
+          <button type="button" class="sf-b" data-snip-do="share">Share</button>
           <button type="button" class="sf-b" data-snip-do="del">Delete</button>
           <button type="button" class="sf-b" data-snip-do="pic">Make the picture</button>
         </div>`;
@@ -1606,19 +1607,31 @@ export class NotesUI {
       }
     }
     f.querySelector('[data-snip-do="pic"]').hidden = !!n.img;
-    // (the real crop, inside the frame: what she cut, shown where she cut it)
-    const pic = f.querySelector('.sf-pic');
-    // (a snip whose picture never came - or came before the page had drawn - is cut again now, rather than left empty)
-    if (!n.img) setTimeout(() => window.folio.snip?.pictureFor?.(n, true), 60);
-    if (n.img) {
-      pic.src = n.img;
-      pic.hidden = false;
-    } else {
-      pic.removeAttribute('src');
-      pic.hidden = true;
-    }
     f.hidden = false;
+    // (the frame opens at once: the page as the screen has it is shown first, and the sharp picture takes its place when
+    //  it is ready - the same box either way, so nothing jumps. Share waits for the sharp one.)
+    const pic = f.querySelector('.sf-pic');
+    const share = f.querySelector('[data-snip-do="share"]');
+    share.disabled = true;
+    const show = (url) => {
+      pic.onload = () => this.drawSnipFrame();
+      pic.src = url;
+      pic.hidden = false;
+      this.drawSnipFrame();
+    };
     this.drawSnipFrame();
+    if (n.img) show(n.img);
+    (async () => {
+      if (!n.img) {
+        const ph = await window.folio.snip?.placeholder?.(n).catch(() => null);
+        if (ph && this.snipPicked === n) show(ph);
+      }
+      const before = n.img;
+      await window.folio.snip?.pictureFor?.(n, true);
+      if (this.snipPicked !== n) return;
+      if (n.img && n.img !== before) show(n.img);
+      share.disabled = !n.img;
+    })();
   }
 
   drawSnipFrame() {
@@ -1627,7 +1640,7 @@ export class NotesUI {
     const r = this.app.reader;
     if (!f || !n || !r || !r.pagePx) return;
     const { x0, y0, x1, y1 } = n.snip;
-    const pts = [[x0, 1 - y0], [x1, 1 - y0], [x0, 1 - y1], [x1, 1 - y1]].map(([u, v]) => r.pagePx(n.page, u, v));
+    const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([u, v]) => r.pagePx(n.page, u, v));
     if (pts.some((q) => !q)) {
       f.hidden = true;
       return;
@@ -1640,6 +1653,28 @@ export class NotesUI {
     f.style.top = `${Math.round(ay)}px`;
     f.style.width = `${Math.round(Math.max(16, bx - ax))}px`;
     f.style.height = `${Math.round(Math.max(16, by - ay))}px`;
+    // (the picture is the printed page at her box, sharp: laid on the page's own turn, corner for corner, so it reads as
+    //  the page and not as a card laid over it)
+    const pic = f.querySelector('.sf-pic');
+    if (pic && !pic.hidden && pic.naturalWidth && pic.naturalHeight) {
+      const w = pic.naturalWidth;
+      const h = pic.naturalHeight;
+      // (the snip's heights are from the page's top, and the picture's own rows run down from its top: same way round)
+      const A = pts[0];
+      const B = pts[1];
+      const C = pts[2];
+      const m = [
+        (B[0] - A[0]) / w,
+        (B[1] - A[1]) / w,
+        (C[0] - A[0]) / h,
+        (C[1] - A[1]) / h,
+        A[0] - Math.round(ax),
+        A[1] - Math.round(ay),
+      ];
+      pic.style.width = `${w}px`;
+      pic.style.height = `${h}px`;
+      pic.style.transform = `matrix(${m.map((v) => +v.toFixed(6)).join(',')})`;
+    }
     // (the two buttons hang clear of the snip: under it, or above it when there is no room below)
     f.classList.toggle('below', by + 52 > window.innerHeight);
     f.classList.toggle('in', bx + 96 > window.innerWidth);
@@ -1723,6 +1758,39 @@ export class NotesUI {
     if (!n || !r || !r.meta) return;
     if (what === 'pic') {
       window.folio.snip?.pictureFor?.(n, true);
+      return;
+    }
+    if (what === 'share') {
+      // (the same way the app shares a mark: the system sheet with the picture, and a download where there is none)
+      if (!n.img) {
+        this.toast('Its picture is not ready yet.', 2600);
+        return;
+      }
+      const blob = await fetch(n.img).then((res) => res.blob()).catch(() => null);
+      if (!blob) {
+        this.toast('The picture of it could not be made.', 3200);
+        return;
+      }
+      const title = (r.meta && r.meta.title) || 'Folio';
+      const name = `${title} — page ${r.pageName(n.page)}.jpg`.replace(/[\\/:*?"<>|]/g, '-');
+      const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: name });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return; // (she closed the sheet)
+        }
+      }
+      const url = URL.createObjectURL(file);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      this.toast('Picture saved.', 3200);
       return;
     }
     if (what === 'del') {
