@@ -952,8 +952,9 @@ export class NotesUI {
     $('ne-text').addEventListener('input', () => {
       if (!this.editing) return;
       this.editing.text = $('ne-text').value;
+      // (the writing on the page keeps up with the field as she types and deletes - a short breath, not a wait for Done)
       clearTimeout(this.editT);
-      this.editT = setTimeout(() => this.relayEdit(), 320);
+      this.editT = setTimeout(() => this.relayEdit(), 70);
     });
     $('ne-text').addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -1057,7 +1058,7 @@ export class NotesUI {
     if (!d) return;
     const now = Date.now();
     const note = { ...d, id: d.id || newId(), text: ($('ne-text').value || '').trim(), madeAt: d.madeAt || now, changedAt: now };
-    if (!note.text) return; // (empty while she is still thinking: nothing is thrown away until she is done)
+    // (an emptied field is written too: the writing on the page goes as she deletes it, not when she taps Done)
     d.id = note.id;
     await store.putNote(note);
     this.forgetNotes();
@@ -1559,9 +1560,10 @@ export class NotesUI {
       const bx = Math.max(...pts.map((q) => q[0]));
       const by = Math.max(...pts.map((q) => q[1]));
       if (bx - ax < 8 || by - ay < 8) return;
-      // (the snip shows the picture she took, cropped from the page: never an empty box, never a scissors)
-      const pic = n.img ? `<img src="${esc(n.img)}" alt="" draggable="false">` : '';
-      parts.push(`<button type="button" class="snip-box${pic ? ' with-pic' : ''}" data-snip="${i}" style="left:${Math.round(ax)}px;top:${Math.round(ay)}px;width:${Math.round(bx - ax)}px;height:${Math.round(by - ay)}px" aria-label="${esc(`A snip on page ${r.pageName(n.page)}`)}">${pic}</button>`);
+      // (at rest a snip is its box on the page: the picture of the crop is a flat, white-backed render of the printed
+      //  page, which laid over the paper shows as a white hole with the words twice - so it is shown when she picks the
+      //  snip, inside its frame, and not before)
+      parts.push(`<button type="button" class="snip-box" data-snip="${i}" style="left:${Math.round(ax)}px;top:${Math.round(ay)}px;width:${Math.round(bx - ax)}px;height:${Math.round(by - ay)}px" aria-label="${esc(`A snip on page ${r.pageName(n.page)}`)}"></button>`);
     });
     box.innerHTML = parts.join('');
     for (const b of box.querySelectorAll('[data-snip]')) b.addEventListener('click', () => this.openSnipFrame(here[+b.dataset.snip]));
@@ -1578,7 +1580,8 @@ export class NotesUI {
       f = document.createElement('div');
       f.id = 'snip-frame';
       f.hidden = true;
-      f.innerHTML = `<span class="sf-h" data-h="nw"></span><span class="sf-h" data-h="ne"></span>
+      f.innerHTML = `<img class="sf-pic" alt="" draggable="false" hidden>
+        <span class="sf-h" data-h="nw"></span><span class="sf-h" data-h="ne"></span>
         <span class="sf-h" data-h="sw"></span><span class="sf-h" data-h="se"></span>
         <div class="sf-btns">
           <button type="button" class="sf-b" data-snip-do="edit">Edit</button>
@@ -1603,6 +1606,15 @@ export class NotesUI {
       }
     }
     f.querySelector('[data-snip-do="pic"]').hidden = !!n.img;
+    // (the real crop, inside the frame: what she cut, shown where she cut it)
+    const pic = f.querySelector('.sf-pic');
+    if (n.img) {
+      pic.src = n.img;
+      pic.hidden = false;
+    } else {
+      pic.removeAttribute('src');
+      pic.hidden = true;
+    }
     f.hidden = false;
     this.drawSnipFrame();
   }
