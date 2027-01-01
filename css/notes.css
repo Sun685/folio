@@ -40,8 +40,8 @@
 .sf-b{padding:5px 11px;border-radius:999px;background:#2c2517;color:#f6efe0;font:600 12px var(--ui);box-shadow:0 1px 4px rgb(0 0 0 / .25);white-space:nowrap}
 .sf-b[hidden]{display:none}
 
-#snip-marks [data-snip]{padding:0;overflow:hidden;border-radius:3px}
-#snip-marks [data-snip].with-pic{background:transparent;border-color:rgb(154 107 63 / .55)}
-#snip-marks [data-snip] img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
+#snip-marks [data-snip]{padding:0;border-radius:3px}
+#snip-frame .sf-pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:3px;pointer-events:none;-webkit-user-drag:none;mix-blend-mode:multiply}
+#snip-frame .sf-pic[hidden]{display:none}
 
 @media (max-width:360px){#note-edit{min-width:0}#ne-bar{gap:4px}.ne-inks{gap:3px}.ne-ink{width:16px;height:16px}#ne-size{min-width:24px;max-width:46px}.ne-b{width:28px;height:28px}}
