@@ -50,7 +50,7 @@ async function cut() {
   const say = el('p', { textContent: 'بجهّز الصفحة…' });
   const save = btn('حفظ الاقتباس', async () => {
     if (!s || s.x1 - s.x0 < 0.03 || s.y1 - s.y0 < 0.01) return alert('اسحبي مربع على الجزء الأول');
-    const note = { id: crypto.randomUUID(), bookId: R().meta.id, page, snip: s, title: title.value.trim(), text: text.value.trim() || '✂️', u: 0.96, v: s.y0, madeAt: Date.now(), changedAt: Date.now(), book: name(), label: R().pageName(page) };
+    const note = { id: crypto.randomUUID(), bookId: R().meta.id, page, snip: s, title: title.value.trim(), text: text.value.trim(), u: 0.96, v: s.y0, madeAt: Date.now(), changedAt: Date.now(), book: name(), label: R().pageName(page) };
     const pic = await crop(note);
     note.img = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(pic); });
     await store.putNote(note);
@@ -155,7 +155,7 @@ async function capture(page, box) {
   if (box.x1 - box.x0 < 0.02 || box.y1 - box.y0 < 0.02) return;
   r.snipArmed = false;
   cutBtn.setAttribute('aria-pressed', 'false');
-  const note = { id: crypto.randomUUID(), bookId: r.meta.id, page, snip: box, title: '', text: '✂️', u: 0.96, v: box.y0, madeAt: Date.now(), changedAt: Date.now(), book: name(), label: r.pageName(page) };
+  const note = { id: crypto.randomUUID(), bookId: r.meta.id, page, snip: box, title: '', text: '', u: 0.96, v: box.y0, madeAt: Date.now(), changedAt: Date.now(), book: name(), label: r.pageName(page) };
   // (nothing waits on a picture: the snip exists the moment she lets go, and the box is drawn from its corners)
   await store.putNote(note);
   window.folio.ui.forgetNotes?.();
