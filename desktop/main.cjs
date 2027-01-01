@@ -109,6 +109,7 @@ function openFiles(files) {
   waiting.push(...files);
   if (!win) return app.isReady() && createWindow();
   if (win.isMinimized()) win.restore();
+  win.show(); // (it comes forward, so its page draws: the book opens on a shelf that is moving)
   win.focus();
   handOver();
 }
@@ -130,12 +131,16 @@ async function takeIn(list) {
   /* global folio */
   const files = await Promise.all(list.map(async ({ url, name }) => new File([await (await fetch(url)).blob()], name)));
   if (files.length > 1) return void folio.addFiles(files);
+  const before = new Set((folio.metas || []).map((m) => m.id));
   let res = null;
   await folio.queueImport(1, async () => {
     res = await folio.takeFiles(files, folio.shelf.mode === 'case' ? folio.shelf.row.shelfId : null);
   });
-  const meta = res && (res.added[0] || (res.known[0] && res.known[0].meta));
-  if (meta) folio.openBookById(meta.id);
+  // (the book just taken in, one already on the shelf, or - when the page says neither - the file asked for by name)
+  const took = res && res.added && res.added.length ? res.added : (folio.metas || []).filter((m) => !before.has(m.id));
+  const last = took[took.length - 1] || (res && res.known && res.known[0]) || (folio.metas || []).find((m) => m.fileName === files[0].name);
+  const meta = last && (last.meta || last);
+  if (meta && meta.id) folio.openBookById(meta.id); // (a book already open gives way to this one)
 }
 
 // (runs in the page) the first picture is drawn: everything is there
@@ -154,8 +159,14 @@ async function putAway() {
 
 const stateFile = () => path.join(app.getPath('userData'), 'window.json');
 
+/** A window that fits the screen it opens on: a laptop's 1366x768 is smaller than the shelf would like. */
+function usualSize() {
+  const a = screen.getPrimaryDisplay().workAreaSize;
+  return { width: Math.min(1280, Math.max(640, a.width - 80)), height: Math.min(860, Math.max(480, a.height - 80)) };
+}
+
 function lastPlace() {
-  const usual = { width: 1280, height: 860 };
+  const usual = usualSize();
   try {
     const s = JSON.parse(readFileSync(stateFile(), 'utf8'));
     const { x, y, width, height } = s;
