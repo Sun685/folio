@@ -317,17 +317,22 @@ export class UI {
     this.barState = s;
     const { left, right } = s;
     const name = (n) => (n ? this.app.reader.pageName(n) : '');
-    $('rb-left').textContent = name(left ?? right);
-    $('rb-right').textContent = left && right ? name(right) : '';
-    $('rb-pages').querySelector('i').hidden = !(left && right);
+    // (where she is in the file, said as a position in the file: the number printed on the page is the book's own and
+    //  does not have to agree with it, so the toolbar says "15 / 240" and calls itself the file's page)
+    const { meta } = this.app.reader;
+    const total = meta && meta.pages ? meta.pages : null;
+    const here = left && right ? `${name(left)}–${name(right)}` : name(left ?? right);
+    $('rb-left').textContent = here;
+    $('rb-right').textContent = total ? `/ ${total}` : '';
+    $('rb-pages').querySelector('i').hidden = true;
+    $('rb-pages').setAttribute('aria-label', total ? `File page ${name(left ?? right)} of ${total}` : 'Go to a page');
     $('rb-bookmark').setAttribute('aria-pressed', String(s.bookmarked));
     $('rb-prev').disabled = !s.canPrev;
     $('rb-next').disabled = !s.canNext;
     $('rb-undo').disabled = !s.undo;
     $('rb-redo').disabled = !s.redo;
     // (as wide as it gets in this book: the tools beside it stay where they are)
-    const { meta } = this.app.reader;
-    const wide = meta ? `${2 * String(meta.pages).length + 3.4}ch` : '';
+    const wide = meta ? `${2 * String(meta.pages).length + 6.4}ch` : '';
     if ($('rb-pages').style.minWidth !== wide) $('rb-pages').style.minWidth = wide;
     this.syncTools(s.tool);
     if (this.popped && this.popped.id === 'goto') this.syncGoto();
