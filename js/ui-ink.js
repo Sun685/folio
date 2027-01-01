@@ -189,7 +189,8 @@ export class InkUI {
       'rb-hand': ['tray-book', 'Reading: turn and move the pages'],
       'rb-note': ['tray-hand', 'A handwritten note'],
       'rb-rec': ['tray-mic', 'Record a voice note'],
-      'rb-snip': ['tray-camera', 'Take a picture of the page'],
+      // (the snip is scissors, not a camera: the picture made it read as a photo of the page rather than a cut from it)
+      'rb-snip': ['scissors', 'قصّ'],
     };
     for (const [id, [file, name]] of Object.entries(pics)) {
       const el = $(id);
@@ -197,14 +198,19 @@ export class InkUI {
       // (other panels set these buttons' own content at boot and again when reading starts, so the picture is put back
       //  whenever it is found missing rather than only once)
       const here = el.firstElementChild;
-      if (here && here.tagName === 'IMG' && here.dataset.pic === file) continue;
-      const img = document.createElement('img');
-      img.src = TRAY_PIC[file];
-      img.alt = '';
-      img.draggable = false;
-      img.dataset.pic = file;
-      el.replaceChildren(img);
-      el.dataset.pic = file;
+      if (here && here.dataset && here.dataset.pic === file) continue;
+      if (ICON[file]) {
+        el.innerHTML = ICON[file];
+        el.dataset.pic = file;
+      } else {
+        const img = document.createElement('img');
+        img.src = TRAY_PIC[file];
+        img.alt = '';
+        img.draggable = false;
+        img.dataset.pic = file;
+        el.replaceChildren(img);
+        el.dataset.pic = file;
+      }
       el.setAttribute('aria-label', name);
       el.title = name;
     }
@@ -373,7 +379,14 @@ export class InkUI {
     // what is in her hand, in words: a pencil and a highlighter make very different marks, and a wrong tap should be
     // visible at a glance rather than looking like a bad highlight
     const said = document.getElementById('tool-name');
-    if (said) said.textContent = tool ? this.shortName(tool) : 'Your hand';
+    if (said) {
+      said.textContent = tool ? this.shortName(tool) : 'Your hand';
+      // (the name is a word about what is in her hand, not a label that lives on the page: it says itself once and goes)
+      clearTimeout(this.nameT);
+      this.nameT = setTimeout(() => {
+        if (said.textContent) said.textContent = '';
+      }, tool ? 1000 : 1000);
+    }
     this.syncMiniName(tool);
     requestAnimationFrame(() => this.placeToolName());
 
