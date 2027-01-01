@@ -1608,6 +1608,8 @@ export class NotesUI {
     f.querySelector('[data-snip-do="pic"]').hidden = !!n.img;
     // (the real crop, inside the frame: what she cut, shown where she cut it)
     const pic = f.querySelector('.sf-pic');
+    // (a snip whose picture never came - or came before the page had drawn - is cut again now, rather than left empty)
+    if (!n.img) setTimeout(() => window.folio.snip?.pictureFor?.(n, true), 60);
     if (n.img) {
       pic.src = n.img;
       pic.hidden = false;
