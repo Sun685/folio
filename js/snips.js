@@ -101,51 +101,74 @@ function arm() {
   cutBtn.setAttribute('aria-pressed', String(!!r.snipArmed));
   window.folio?.ui?.toast?.(r.snipArmed ? 'Drag a box on the page' : 'Scissors put down', 1800);
 }
-/** The picture of a snip, cut from the page's own picture: one page kept at a time, so a second snip on the same page
- *  does not render it again. */
-const thumbPages = new Map();
-async function thumbOf(note, force) {
-  const key = `${note.bookId}|${note.page}`;
-  let canvas = force ? null : thumbPages.get(key);
-  if (!canvas) {
-    // (the page as the book already has it, if it has it: a picture it kept, or the one it drew a moment ago - only a
-    //  page with neither is drawn again, and that is the slow way)
-    const kept = await pagestore.list(note.bookId).catch(() => new Map());
-    const h = kept.get(note.page);
-    let got = null;
-    if (h) {
-      const rec = await pagestore.get(note.bookId, note.page, h).catch(() => null);
-      if (rec && rec.blob) {
-        try {
-          const bmp = await createImageBitmap(rec.blob);
-          got = el('canvas', { width: bmp.width, height: bmp.height });
-          got.getContext('2d').drawImage(bmp, 0, 0);
-          bmp.close && bmp.close();
-          window.__snipPicPath = 'kept';
-        } catch {}
-      }
-    }
-    if (!got) {
-      got = (await pagePicture(R(), note.page, { width: 1200 })).canvas;
-      window.__snipPicPath = 'drawn';
-    }
-    canvas = got;
-    thumbPages.clear();
-    thumbPages.set(key, canvas);
-  }
+/** The page as she sees it, cut where her box is: the reader's own canvas, tint and turn and all, because that is the
+ *  page she cut from. (The printed render is white paper with black text, and a crop of it laid on the tinted, turned
+ *  page reads as a hole in the paper - so it is not the source.) */
+function screenCrop(note) {
+  const app = window.folio;
+  const r = R();
+  const cv = app && app.canvas;
+  if (!cv || !r || !r.pagePx || !app.draw) return null;
   const { x0, y0, x1, y1 } = note.snip;
-  const sx = Math.round(x0 * canvas.width);
-  const sy = Math.round(y0 * canvas.height);
-  const sw = Math.max(1, Math.round((x1 - x0) * canvas.width));
-  const sh = Math.max(1, Math.round((y1 - y0) * canvas.height));
+  // (the box's corners on the screen, worked out first: the same call the box itself is drawn from)
+  const pts = [[x0, 1 - y0], [x1, 1 - y0], [x0, 1 - y1], [x1, 1 - y1]].map(([u, v]) => r.pagePx(note.page, u, v));
+  if (pts.some((q) => !q)) return null;
+  const ax = Math.min(...pts.map((q) => q[0]));
+  const ay = Math.min(...pts.map((q) => q[1]));
+  const bx = Math.max(...pts.map((q) => q[0]));
+  const by = Math.max(...pts.map((q) => q[1]));
+  // (the canvas counts in its own pixels; the corners are in the page's)
+  const k = cv.width / (cv.clientWidth || window.innerWidth);
+  const cx = (v) => Math.max(0, Math.min(cv.width, Math.round(v * k)));
+  const cy = (v) => Math.max(0, Math.min(cv.height, Math.round(v * k)));
+  const sx = cx(ax);
+  const sy = cy(ay);
+  const sw = Math.max(1, cx(bx) - sx);
+  const sh = Math.max(1, cy(by) - sy);
   const out = el('canvas', { width: sw, height: sh });
-  out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
-  const blob = await new Promise((ok) => out.toBlob(ok, 'image/jpeg', 0.9));
-  return new Promise((ok) => {
-    const f = new FileReader();
-    f.onload = () => ok(f.result);
-    f.readAsDataURL(blob);
-  });
+  // (the canvas keeps no picture once the frame is composited: one frame is drawn here and read in the same breath,
+  //  with nothing awaited in between, or the read comes back empty)
+  app.draw();
+  out.getContext('2d').drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
+  window.__snipPicPath = 'screen';
+  return out;
+}
+
+/** Whether a picture came back with nothing on it: paper is tinted, so a flat white read is a frame that was not there. */
+function blankish(cv) {
+  try {
+    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    let white = 0;
+    let seen = 0;
+    for (let i = 0; i < d.length; i += 4 * 13) {
+      seen++;
+      if (d[i] > 244 && d[i + 1] > 244 && d[i + 2] > 244) white++;
+    }
+    return !seen || white / seen > 0.97;
+  } catch {
+    return false;
+  }
+}
+
+/** The picture of a snip: the page under her box, as it is on the screen. */
+async function thumbOf(note) {
+  let last = null;
+  for (let i = 0; i < 3; i++) {
+    const out = screenCrop(note);
+    if (out && !blankish(out)) {
+      const blob = await new Promise((ok) => out.toBlob(ok, 'image/jpeg', 0.9));
+      if (!blob) continue;
+      return new Promise((ok) => {
+        const f = new FileReader();
+        f.onload = () => ok(f.result);
+        f.readAsDataURL(blob);
+      });
+    }
+    last = out;
+    // (the page may not be drawn yet - a turn, a zoom, the first frame after opening: a breath, then cut again)
+    await new Promise((ok) => setTimeout(ok, 240));
+  }
+  throw new Error(last ? 'blank' : 'no page');
 }
 
 /** The box she drew, as two corners of the page: the snip is kept at once, and the picture follows after it. */
@@ -170,7 +193,7 @@ async function pictureFor(note, force) {
   const t0 = performance.now();
   try {
     const url = await Promise.race([
-      thumbOf(note, force),
+      thumbOf(note),
       new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000)),
     ]);
     note.img = url;
