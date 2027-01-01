@@ -524,6 +524,7 @@ export class Reader {
       if (this.app.ui && this.app.ui.placeNoteDots) this.app.ui.placeNoteDots();
       if (this.app.ui && this.app.ui.placeNoteFrame) this.app.ui.placeNoteFrame();
       if (this.app.ui && this.app.ui.placeSnips) this.app.ui.placeSnips();
+      if (this.app.ui.placeEditor) this.app.ui.placeEditor();
 
       if (this.picked || this.lit) this.app.ui.placePicked();
       if (this.note) this.placeCaret();
@@ -1205,6 +1206,7 @@ export class Reader {
       if (this.app.ui.placeNoteDots) this.app.ui.placeNoteDots();
       if (this.app.ui.placeNoteFrame) this.app.ui.placeNoteFrame();
       if (this.app.ui.placeSnips) this.app.ui.placeSnips();
+      if (this.app.ui.placeEditor) this.app.ui.placeEditor();
       if (this.app.ui.syncNoteBadge) this.app.ui.syncNoteBadge();
     }
   }
