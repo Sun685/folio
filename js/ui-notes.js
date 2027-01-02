@@ -1586,7 +1586,7 @@ export class NotesUI {
       f.hidden = true;
       // (what she asked for on a snip: Delete, and a note of its own. Share stays. The picture, when it is missing, is a
       //  small thing under the frame and not one of the three.)
-      f.innerHTML = `<img class="sf-pic" alt="" draggable="false" hidden>
+      f.innerHTML = `
         <span class="sf-h" data-h="nw"></span><span class="sf-h" data-h="ne"></span>
         <span class="sf-h" data-h="sw"></span><span class="sf-h" data-h="se"></span>
         <button type="button" class="sf-note" data-snip-do="note" hidden></button>
@@ -1622,30 +1622,23 @@ export class NotesUI {
     const noteBtn = f.querySelector('.sf-btns [data-snip-do="note"]');
     if (noteBtn) noteBtn.textContent = words || n.title ? 'The note' : 'Add a note';
     f.hidden = false;
-    // (the frame opens at once: the page as the screen has it is shown first, and the sharp picture takes its place when
-    //  it is ready - the same box either way, so nothing jumps. Share waits for the sharp one.)
-    const pic = f.querySelector('.sf-pic');
+    // (nothing is drawn on the page: the frame is an outline she sees the page through, so colour, light and sharpness are
+    //  the page's own - no card, no placeholder, and no swap to wait for. The picture is still cut, for Share and the note.)
     const share = f.querySelector('[data-snip-do="share"]');
-    // (a snip that already has its picture can be shared at once; only one still being cut waits)
     share.disabled = !n.img;
-    const show = (url) => {
-      pic.onload = () => this.drawSnipFrame();
-      pic.src = url;
-      pic.hidden = false;
-      this.drawSnipFrame();
-    };
+    // (the scissors' own announcement would float over the words the frame is round: while a snip is picked it says nothing)
+    const said = document.getElementById('tool-name');
+    if (said) {
+      said.textContent = '';
+      said.style.visibility = 'hidden';
+    }
     this.drawSnipFrame();
-    if (n.img) show(n.img);
     (async () => {
-      if (!n.img) {
-        const ph = await window.folio.snip?.placeholder?.(n).catch(() => null);
-        if (ph && this.snipPicked === n) show(ph);
-      }
       const before = n.img;
       await window.folio.snip?.pictureFor?.(n, true);
       if (this.snipPicked !== n) return;
-      if (n.img && n.img !== before) show(n.img);
       share.disabled = !n.img;
+      if (n.img && n.img !== before) this.drawSnipFrame();
     })();
   }
 
@@ -1668,28 +1661,6 @@ export class NotesUI {
     f.style.top = `${Math.round(ay)}px`;
     f.style.width = `${Math.round(Math.max(16, bx - ax))}px`;
     f.style.height = `${Math.round(Math.max(16, by - ay))}px`;
-    // (the picture is the printed page at her box, sharp: laid on the page's own turn, corner for corner, so it reads as
-    //  the page and not as a card laid over it)
-    const pic = f.querySelector('.sf-pic');
-    if (pic && !pic.hidden && pic.naturalWidth && pic.naturalHeight) {
-      const w = pic.naturalWidth;
-      const h = pic.naturalHeight;
-      // (the snip's heights are from the page's top, and the picture's own rows run down from its top: same way round)
-      const A = pts[0];
-      const B = pts[1];
-      const C = pts[2];
-      const m = [
-        (B[0] - A[0]) / w,
-        (B[1] - A[1]) / w,
-        (C[0] - A[0]) / h,
-        (C[1] - A[1]) / h,
-        A[0] - Math.round(ax),
-        A[1] - Math.round(ay),
-      ];
-      pic.style.width = `${w}px`;
-      pic.style.height = `${h}px`;
-      pic.style.transform = `matrix(${m.map((v) => +v.toFixed(6)).join(',')})`;
-    }
     // (the two buttons hang clear of the snip: under it, or above it when there is no room below)
     f.classList.toggle('below', by + 52 > window.innerHeight);
     f.classList.toggle('in', bx + 96 > window.innerWidth);
@@ -1731,6 +1702,8 @@ export class NotesUI {
   }
 
   hideSnipFrame() {
+    const said = document.getElementById('tool-name');
+    if (said) said.style.visibility = '';
     if (this.snipFrame) this.snipFrame.hidden = true;
     this.snipPicked = null;
   }
