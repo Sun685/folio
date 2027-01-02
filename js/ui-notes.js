@@ -557,7 +557,15 @@ export class NotesUI {
         this.markerAudio = null;
         this.toast('', 300);
       });
-      await a.play();
+      // (a browser that refuses the play leaves the sound off: only then is it worth saying so)
+      try {
+        await a.play();
+      } catch (err) {
+        if (a.paused) {
+          this.toast('That recording could not be played.', 2600);
+          return;
+        }
+      }
       const s = Math.max(0, Math.round((first.ms || 0) / 1000));
       this.toast(ids.length > 1 ? `Playing 1 of ${ids.length} recordings` : `Voice note · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, Math.max(2500, (first.ms || 0) + 800));
     } catch (err) {
