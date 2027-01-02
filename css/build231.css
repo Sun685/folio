@@ -1,0 +1,40 @@
+/* Build 231: the snip frame is an outline you see the page through.
+   Nothing is drawn inside it - no crop picture, no background fill, at rest or picked - so the colour, the light and the
+   sharpness of the words are the page's own, and there is no placeholder to swap out and no wait. The picture itself is
+   still cut, and tinted to the page's paper, but it is only ever used for Share, the note and export. */
+
+/* Her hands, not her eyes: the dot she sees is small, the place she can hit it is 44px across. */
+#snip-frame .sf-h {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  box-shadow: none;
+}
+#snip-frame .sf-h::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: #9a6b3f;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+}
+#snip-frame .sf-h[data-h='nw'] {
+  left: -22px;
+  top: -22px;
+}
+#snip-frame .sf-h[data-h='ne'] {
+  right: -22px;
+  top: -22px;
+}
+#snip-frame .sf-h[data-h='sw'] {
+  left: -22px;
+  bottom: -22px;
+}
+#snip-frame .sf-h[data-h='se'] {
+  right: -22px;
+  bottom: -22px;
+}
