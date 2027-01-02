@@ -353,7 +353,7 @@ export class PanelUI {
          <section><h3>Between your devices</h3><div id="sy-sync"></div></section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div>
          <div class="line"><span>Voice notes</span><span class="quiet" id="st-voice">none</span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.restore}</button></span></div><p class="quiet" id="st-when"></p><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
-         <section><h3>About</h3><p class="quiet" id="st-build">Build —</p><p class="quiet">Folio: your own shelf of PDF, EPUB and plain text, read and marked up on this device. Nothing is uploaded, nothing is tracked, and no account is needed.</p><p class="quiet">Free books - thousands of them in Arabic - are in the Catalogue, which you open from the + on the shelf.</p><p class="quiet">Something wrong, or something missing? <a href="https://github.com/sun685/folio/issues" target="_blank" rel="noopener">Report it here</a>, or look at the <a href="https://github.com/sun685/folio" target="_blank" rel="noopener">source</a>.</p><p class="quiet">Folio is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU General Public License v3</a>. Copyright (C) 2026 proclus381.</p></section>
+         <section><h3>About</h3><div class="line"><span class="quiet" id="st-build">Build —</span><button type="button" class="btn ghost" id="st-check">Check for a new build</button></div><p class="quiet">Folio: your own shelf of PDF, EPUB and plain text, read and marked up on this device. Nothing is uploaded, nothing is tracked, and no account is needed.</p><p class="quiet">Free books - thousands of them in Arabic - are in the Catalogue, which you open from the + on the shelf.</p><p class="quiet">Something wrong, or something missing? <a href="https://github.com/sun685/folio/issues" target="_blank" rel="noopener">Report it here</a>, or look at the <a href="https://github.com/sun685/folio" target="_blank" rel="noopener">source</a>.</p><p class="quiet">Folio is free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU General Public License v3</a>. Copyright (C) 2026 proclus381.</p></section>
 
        </div>
        <div data-pane="help">${HOW}</div>`,
@@ -379,6 +379,27 @@ export class PanelUI {
           build.textContent = 'Build: not readable on this device';
         }
       })();
+    // (she has twice concluded nothing shipped while the build was live: this asks the worker for a new one and takes it
+    //  on the spot, instead of waiting for iOS to get round to it)
+    const check = body.querySelector('#st-check');
+    if (check)
+      check.addEventListener('click', async () => {
+        try {
+          const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+          if (!reg) return this.toast('This copy is not run by a service worker.', 2600);
+          check.disabled = true;
+          await reg.update();
+          const w = reg.waiting || reg.installing;
+          if (w && w.state === 'installed') {
+            this.toast('A new build is ready: loading it now.', 3000);
+            w.postMessage({ type: 'SKIP_WAITING' });
+          } else this.toast('This is the newest build.', 2400);
+        } catch {
+          this.toast('Could not check just now.', 2400);
+        } finally {
+          check.disabled = false;
+        }
+      });
     const through = body.querySelector('#st-through');
     through.addEventListener('click', () => {
       app.setStrongThrough(!app.strongThrough);
