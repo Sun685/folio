@@ -4,6 +4,12 @@ import { kindOf as voiceKindOf } from './voice.js';
 import * as THREE from 'three';
 import { Shelf, SHELF_Z } from './shelf.js';
 import { Reader } from './reader.js';
+import { Bookcase } from './bookcase.js';
+import { Placing } from './placing.js';
+import { PutAway } from './putaway.js';
+import { bare, partsOf } from './places.js';
+import { Doings } from './doings.js';
+import { Haze } from './haze.js';
 import { Lighting } from './lighting.js';
 import { Palette, WALLS } from './palette.js';
 import { Stage } from './stage.js';
@@ -219,6 +225,10 @@ class App {
     this.plank = pref('plank', 'none');
     this.shelves = loadShelves();
     this.marks = new Map();
+    this.doings = new Doings(this); // … and what you have done to them
+    // (the bookcase asks these of the app: hers has no table of its own, and the dictionary is hers, not a page of it)
+    this.table = { style: 'plain' };
+    this.lexicon = { on: false };
     this.libraryPaper = loadLibraryPaper(); // the paper of every book that hasn't one of its own
     this.livingWear = loadLivingWear(); // books wear as you read them (an option in Settings)
     this.strongThrough = loadStrongThrough(); // the other side's print shows more than it would (another)
@@ -249,6 +259,7 @@ class App {
     this.ui = new UI(this);
     this.shelf = new Shelf(this);
     this.reader = new Reader(this);
+    this.bookcase = new Bookcase(this); // … and the library from further off
     this.downloads = new Downloads(this); // (the catalogue's queue: it goes on with the panel shut)
     this.lighting = new Lighting(this);
     this.magnifier = new Loupe();
@@ -267,6 +278,7 @@ class App {
     });
     window.addEventListener('online', () => this.downloads.resume());
     this.emptyBin();
+    this.doings.recall();
     this.ui.syncLight(this.lighting);
     store.persist();
     autoSync(this); // her other device's books and ink, when it is set up and there is a connection
@@ -282,7 +294,10 @@ class App {
       };
       wait();
     }
-    setTimeout(() => this.reader.warm(), 1500); // the open book's parts and shaders, before the first one opens
+    setTimeout(async () => {
+      await this.reader.warm();
+      this.bookcase.compile();
+    }, 1500); // the open book's parts and shaders, before the first one opens; and the bookcase's
   }
 
   // ================================================================= renderer & scene
@@ -292,6 +307,7 @@ class App {
     r.setClearColor(0x000000, 0);
     r.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer = r;
+    this.haze = new Haze(r); // what is out of focus
     this.maxAniso = Math.min(8, r.capabilities.getMaxAnisotropy());
     this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault()); // (it comes back)
     this.canvas.addEventListener('webglcontextrestored', () => this.repaint());
@@ -371,6 +387,7 @@ class App {
     this.magnifier && this.magnifier.setSize(w, h, this.renderer.getPixelRatio(), this.renderer.capabilities.maxTextureSize);
     this.titles.layout();
     if (this.reader) this.reader.resize();
+    if (this.bookcase) this.bookcase.resize();
     if (this.ui) this.ui.placePop();
     this.invalidate();
     this.checkSurface();
@@ -425,6 +442,22 @@ class App {
   }
 
   // ================================================================= library
+  /** The line over the table names the shelf; over the bookcase, the folder you are in (bookcase.js). */
+  sayPlace(entry = this.shelf.entries[this.shelf.selected]) {
+    if (this.bookcase.open) return this.ui.setShelfName && this.ui.setShelfName(this.bookcase.way);
+    const { row, mode } = this.shelf;
+    const tip = entry && this.tipOf ? this.tipOf(entry.meta) : null;
+    this.ui.setShelfName && this.ui.setShelfName(tip ? [row.label] : mode === 'case' ? [row.label, ...partsOf(entry && row.shelfId && entry.meta.section).map(bare)] : null, tip);
+  }
+
+  /** How the shelves are arranged is remembered, so a step taken back puts it back (doings.js). */
+  keepArrangement() {
+    setPref('group', this.group);
+    setPref('sort', this.sort);
+    setPref('reverse', this.reverse ? '1' : '0');
+    this.ui.setSortLabel(this.arrangeLabel());
+  }
+
   async loadLibrary(selectId, { animate = false } = {}) {
     this.metas = await store.listBooks();
     // books from before one type system for every spine were given a random style (serif, mono or sans): they
@@ -642,6 +675,7 @@ class App {
   arrange(selectId = null, { animate = false } = {}) {
     const L = arrangeLayout(this.metas, { group: this.group, order: this.sort, reverse: this.reverse, shelves: this.shelves, marks: this.marks });
     this.shelf.setLayout(L, selectId, { animate });
+    this.bookcase.stale();
     this.titles.set(this.shelf.entries.map((e) => e.meta));
     this.ui.setSortLabel(this.arrangeLabel());
     if (this.ui.readingChanged) this.ui.readingChanged();
@@ -992,6 +1026,28 @@ class App {
 
   sortedMetas() {
     return sortBooks(this.metas, this.sort, this.reverse, this.marks);
+  }
+
+  /** The shelf a book stands on, or null (the bookcase asks). */
+  shelfOf(id) {
+    return id ? this.shelves.find((s) => s.id === id) || null : null;
+  }
+
+  /** These books, into a new folder called `name` under `at` ({ shelfId, path }), or onto no shelf. */
+  async placeInNew(metas, at, name) {
+    const shelf = at && at.shelfId ? this.shelfOf(at.shelfId) : null;
+    const section = [...((at && at.path) || []), name].filter(Boolean).join(' / ') || null;
+    const now = Date.now();
+    for (const m of metas) Object.assign(m, { shelf: shelf ? shelf.id : null, shelfName: shelf ? shelf.name : null, section, addedAt: m.addedAt || now });
+    await store.putBooks(metas);
+    await this.loadLibrary(this.currentMeta() && this.currentMeta().id);
+    this.bookcase.stale();
+  }
+
+  /** A folder with no books in it yet: a shelf of its own, named for it. */
+  makeFolder(at, name) {
+    if (at && at.shelfId) return this.renameSection(at.shelfId, null, [...((at.path) || []), name].filter(Boolean).join(' / '));
+    return this.createShelf(name);
   }
 
   currentMeta() {
@@ -1736,6 +1792,7 @@ class App {
   }
 
   onPointerDown(e) {
+    if (this.bookcase.on || this.bookcase.pinch) return this.bookcase.down(e);
     if (this.reader.isOpen && this.ui.chromeHidden && (e.clientY < 70 || e.clientY > this.height - 90) && !this.reader.hitBook(e.clientX, e.clientY) && !this.reader.pickFlag(e.clientX, e.clientY)) {
       this.ui.pokeChrome(); // a touch at the top or bottom edge brings the bars back (but a page's corner is there to be taken hold of)
       this.woke = true; // (it only shows them: the button that is there now isn't meant by it)
@@ -1793,6 +1850,7 @@ class App {
   }
 
   onPointerMove(e) {
+    if (this.bookcase.on || this.bookcase.pinch) return this.bookcase.move(e);
     if (this.reader.isOpen && e.pointerType === 'mouse' && !e.buttons) {
       // the mouse near the top or the bottom brings the bars; while you're close to the text, only right at the edge, and if it stays
       const { near } = this.reader;
@@ -1865,6 +1923,7 @@ class App {
   }
 
   onPointerUp(e) {
+    if (this.bookcase.on || this.bookcase.pinch) return this.bookcase.up(e);
     if (this.lens && this.lens.id === e.pointerId) {
 
       const l = this.lens;
@@ -1952,6 +2011,7 @@ class App {
   }
 
   onWheel(e) {
+    if (this.bookcase.on) return this.bookcase.wheel(e);
     e.preventDefault();
     if (this.reader.isOpen) {
       this.reader.wheel(e);
@@ -1971,6 +2031,9 @@ class App {
   onKey(e) {
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    // every step taken in the library can be taken back: the arrow in the line that says it, or this
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') return this.doings.undo(e.shiftKey), void e.preventDefault();
+    if (this.bookcase.on && !e.ctrlKey && !e.metaKey && this.bookcase.key(e)) return e.preventDefault();
     // a button reached with Tab is pressed by Enter and Space (one that was clicked isn't in the way of either)
     if ((e.key === 'Enter' || e.key === ' ') && this.tabbing && e.target.closest?.('button, a, summary, [role="button"]')) return;
     if (this.reader.isOpen && !READING_KEYS.has(e.key)) this.ui.pokeChrome();
@@ -2100,6 +2163,7 @@ class App {
 
     let busy = false;
     if (this.shelf.update(dt)) busy = true;
+    if (this.bookcase.update(dt)) busy = true;
     if (this.reader.update(dt, this.clock)) busy = true;
     if (this.magnifier.enabled && this.magnifier.update(dt)) busy = true;
     const lightFps = this.lighting.update(dt);
@@ -2119,7 +2183,7 @@ class App {
       }
     }
 
-    if (this.titles.update(dt, this.shelf.p)) busy = true;
+    if (this.titles.update(dt, this.bookcase.on ? this.bookcase.line : this.shelf.p)) busy = true;
     if (this.peek) this.placePeek();
     if (this.ui.placeCoverMark) this.ui.placeCoverMark();
 
@@ -2150,7 +2214,8 @@ class App {
     // The page's background is drawn here too, so that every pixel leaves this canvas finished. (A clear canvas over the
     // page would have to ask the browser to add light to it, and not every browser does: some cut it off.)
     this.renderer.setClearColor(this.palette.bg, 1);
-    this.renderer.render(this.scene, cam);
+    if (this.bookcase.on) this.bookcase.draw(this.renderer, cam);
+    else this.renderer.render(this.scene, cam);
     this.renderer.setClearColor(0x000000, 0);
     if (this.magnifier.enabled && this.reader.isOpen) this.magnifier.render(this.renderer, this.scene, cam, this.stage.uniforms.under.value, this.reader.model.group.position.z);
     this.bootAway();
@@ -2165,6 +2230,13 @@ class App {
     b.classList.add('gone');
     setTimeout(() => b.remove(), 380);
   }
+}
+
+// The shelves and what is put where (placing.js), and the books that came without a place (putaway.js):
+// both are steps that can be taken back, so they are the app's own methods.
+for (const part of [Placing, PutAway]) {
+  const { constructor: _, ...all } = Object.getOwnPropertyDescriptors(part.prototype);
+  Object.defineProperties(App.prototype, all);
 }
 
 const app = new App();
