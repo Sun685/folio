@@ -63,7 +63,7 @@ const SPINE_TUCK = 0.08; // the spine's ends run this far into the boards' edges
 const GROOVE = { depth: 0.12, at: 0.32 + SPINE_TUCK, width: 0.17 }; // cm: how deep, how far from the board, how wide
 
 /** The spine's centre line for a cover angle (0 open … π shut) and openness: points, unit tangents, arc. */
-function spineCurve(d, angle, o) {
+export function spineCurve(d, angle, o) {
   const { jb, bt, tp, rd } = d;
   const zc = tp / 2;
   const ca = Math.cos(angle);
