@@ -129,6 +129,23 @@ export class Titles {
   }
 
   /** How large they can be and where they stand: between the bar and the books, wherever those are on this screen. */
+  /** The line they stand on (px down the screen). */
+  get line() {
+    return this.shared.line.value;
+  }
+
+  /** Which of them is at this point of the screen? -1: none. */
+  nameAt(x, y) {
+    if (Math.abs(y - (this.line - 0.28 * this.em)) > 0.66 * this.em) return -1;
+    const at = x - this.app.width / 2;
+    return this.list.findIndex((t) => t.mesh?.visible && Math.abs(at - t.mid) < t.long / 2 + 0.14 * this.em);
+  }
+
+  /** Its middle there. */
+  middleOf(i) {
+    return [this.app.width / 2 + (this.list[i]?.mid || 0), this.line - 0.28 * this.em];
+  }
+
   layout() {
     const { width: W, height: H, shelf } = this.app;
     if (!shelf) return;
