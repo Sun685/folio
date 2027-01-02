@@ -63,6 +63,13 @@ const MAX_BYTES = 6 * 1024 * 1024; // and it has to fit on the device beside the
 
 export class NotesUI {
   initNotes() {
+    // (in the background there is nothing to record into: the microphone is put down rather than left open)
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (this.rec) this.stopRecording();
+        this.releaseMic();
+      }
+    });
     const sheet = document.createElement('div');
     sheet.className = 'sheet';
     sheet.id = 'note-sheet';
@@ -273,7 +280,10 @@ export class NotesUI {
     const now = Date.now();
     const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     try {
-      await store.putVoice({ id, bookId: r.meta.id, page: d.page, quote: '', u: d.u, v: d.v, ms: v.ms, mime: v.mime, bytes: v.bytes, madeAt: now, blob: v.blob });
+      // (a voice note on a snip keeps its place on the snip: the frame's own corner, said the way the page's dots are)
+      const u = d.snip ? d.snip.x1 : d.u;
+      const vv = d.snip ? 1 - d.snip.y0 : d.v;
+      await store.putVoice({ id, bookId: r.meta.id, page: d.page, quote: '', u, v: vv, ms: v.ms, mime: v.mime, bytes: v.bytes, madeAt: now, blob: v.blob });
     } catch (err) {
       this.toast('No room left on this device: that recording could not be saved.', 7000);
       return;
@@ -296,15 +306,37 @@ export class NotesUI {
       return null;
     }
     try {
-      this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const pending = navigator.mediaDevices.getUserMedia({ audio: true });
+      this.micPending = pending;
+      const stream = await pending;
+      // (the note was closed while the phone was still asking: the microphone is let go the moment it arrives, rather
+      //  than left open with nothing to record into)
+      if (this.micPending !== pending) {
+        for (const t of stream.getTracks()) t.stop();
+        return null;
+      }
+      this.micPending = null;
+      this.micStream = stream;
       return this.micStream;
     } catch (err) {
+      this.micPending = null;
       const said = err && err.name === 'NotAllowedError'
         ? 'The microphone is not allowed for Folio. Allow it in the browser’s settings, then record again.'
         : 'No microphone could be reached. Check that one is connected, then record again.';
       this.toast(said, 5000);
       return null;
     }
+  }
+
+  /**
+   * The microphone put down. A live stream is what the phone shows as the orange dot, and a cached one keeps it on until
+   * the page goes: every track is stopped here, and the next recording asks again.
+   */
+  releaseMic() {
+    const stream = this.micStream;
+    this.micStream = null;
+    this.micPending = null;
+    if (stream) for (const t of stream.getTracks()) t.stop();
   }
 
   async toggleRecording() {
@@ -327,18 +359,26 @@ export class NotesUI {
       const blob = new Blob(chunks, { type: rec.mimeType || kind || 'audio/mp4' });
       const ms = Date.now() - this.recStartedAt;
       this.rec = null;
+      const done = () => {
+        // (the audio is kept before the microphone is let go, so nothing is lost; then the dot goes out)
+        this.releaseMic();
+        const f = this.recFinish;
+        this.recFinish = null;
+        if (f) f();
+      };
       if (!blob.size) {
         this.sayRecording('Nothing was recorded.', 0);
-        return;
+        return done();
       }
       if (blob.size > MAX_BYTES) {
         this.sayRecording('That recording is too long to keep. Try a shorter one.', 0);
-        return;
+        return done();
       }
-      this.keepVoice(blob, ms);
+      this.keepVoice(blob, ms).catch(() => {}).finally(done);
     };
     this.rec = rec;
     this.recStartedAt = Date.now();
+    this.recDone = new Promise((ok) => { this.recFinish = ok; });
     rec.start();
     $('note-rec').textContent = 'Stop';
     this.recTick = setInterval(() => {
@@ -1078,6 +1118,11 @@ export class NotesUI {
   async finishEdit() {
     const d = this.editing;
     if (!d) return this.closeNote();
+    // (a recording still running is stopped and waited for, so Done never saves before the audio is in hand)
+    if (this.rec) {
+      this.stopRecording();
+      await (this.recDone || Promise.resolve());
+    }
     const text = ($('ne-text').value || '').trim();
     // (a snip is a thing in itself, whether or not it has words of its own; a new note with nothing in it is not kept)
     if (text || d.id) await this.relayEdit();
@@ -1086,6 +1131,8 @@ export class NotesUI {
 
   closeNote() {
     this.editing = null;
+    if (this.rec) this.stopRecording();
+    this.releaseMic();
     clearTimeout(this.editT);
     if (this.editBox) this.editBox.hidden = true;
     this.spotFor = null;
