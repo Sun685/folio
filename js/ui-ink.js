@@ -175,6 +175,74 @@ export class InkUI {
       if (color || grade || tip || reset) this.buildInkPop();
     });
     pop.addEventListener('keydown', (e) => e.key !== 'Escape' && e.stopPropagation());
+
+    // ------------------------------------------------------------------ the colours sheet
+    const sheet = $('colour-sheet');
+    if (sheet) {
+      let holdT = 0;
+      let held = false;
+      // held: pin it and give it a name (a tap only takes the colour)
+      sheet.addEventListener('pointerdown', (e) => {
+        const sw = e.target.closest('[data-rgb]');
+        if (!sw || e.target.closest('[data-unpin]')) return;
+        held = false;
+        clearTimeout(holdT);
+        holdT = setTimeout(() => {
+          held = true;
+          this.askPin(sw.dataset.rgb.split(',').map(Number));
+        }, HOLD);
+      });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) sheet.addEventListener(ev, () => clearTimeout(holdT));
+      sheet.addEventListener('click', (e) => {
+        const un = e.target.closest('[data-unpin]');
+        if (un) {
+          inkSettings.unpinColor(+un.dataset.unpin);
+          this.buildColors();
+          return;
+        }
+        const b = e.target.closest('[data-rgb]');
+        if (!b) return;
+        if (held) {
+          held = false;
+          return;
+        }
+        const rgb = b.dataset.rgb.split(',').map(Number);
+        inkSettings.setColor(this.colourTool, rgb);
+        this.toast(this.colourName(rgb), 1200);
+        this.closeColors();
+        this.syncInkRow();
+        this.syncMini();
+        this.pokeChrome();
+      });
+      sheet.addEventListener('keydown', (e) => e.key !== 'Escape' && e.stopPropagation());
+      const custom = $('cs-custom');
+      const input = $('cs-input');
+      if (custom && input) {
+        custom.addEventListener('click', () => input.click());
+        input.addEventListener('change', () => {
+          const rgb = hexRgb(input.value);
+          inkSettings.setColor(this.colourTool, rgb);
+          this.toast(this.colourName(rgb), 1200);
+          this.closeColors();
+          this.syncInkRow();
+          this.syncMini();
+          this.pokeChrome();
+        });
+      }
+      const naming = $('cs-name');
+      if (naming) {
+        const ok = () => {
+          inkSettings.pinColor(this._pinRgb || [0, 0, 0], naming.querySelector('input').value);
+          naming.hidden = true;
+          this.buildColors();
+        };
+        naming.querySelector('button').addEventListener('click', ok);
+        naming.querySelector('input').addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') ok();
+        });
+      }
+    }
     inkSettings.onChange(() => this.inkTools());
     this.inkTools();
   }
@@ -255,28 +323,43 @@ export class InkUI {
     const row = $('ink-row');
     if (!row) return;
     row.addEventListener('click', (e) => {
-      // (the last square opens the tool's own colours - the whole chart of them - so the grid is one tap from the tray,
-      //  and the few in the row are only the quick ones)
+      // (the last square opens the colours themselves, in a short sheet: the five in the row are only the quick ones)
       if (e.target.closest('[data-more]')) {
-        const t = this.body.dataset.tool;
-        if (t) this.toolSettings(t);
+        this.openColors();
         return;
       }
-      const b = e.target.closest('[data-ink]');
+      const b = e.target.closest('[data-rgb]');
       if (!b) return;
       const tool = this.body.dataset.tool;
-      const kind = TOOL_KIND[tool];
-      if (kind === 'pen') {
-        inkSettings.set('pen', 'color', b.dataset.ink);
-        this.toast(`${inkSettings.penColor().name} ink`, 1200);
-      } else if (kind === 'marker') {
-        inkSettings.set(tool, 'color', b.dataset.ink);
-        this.toast(`${inkSettings.markerColor(tool).name} highlighter`, 1200);
-      } else return;
+      if (!tool) return;
+      const rgb = b.dataset.rgb.split(',').map(Number);
+      inkSettings.setColor(tool, rgb);
+      this.toast(this.colourName(rgb), 1200);
       this.syncInkRow();
       this.syncMini();
       this.pokeChrome();
     });
+  }
+
+  /** What the row shows: the five colours she used last, in one list for every tool, then "+". */
+  rowColours(tool) {
+    const kind = TOOL_KIND[tool];
+    const usual = kind === 'pen' ? PEN_COLORS : kind === 'marker' ? MARKER_COLORS : kind === 'pencil' ? PENCIL_COLORS : [];
+    const out = inkSettings.recent.map((c) => ({ rgb: c.rgb, name: this.colourName(c.rgb) }));
+    // (a tool that has just been taken up still shows the colours it is named for, until she has five of her own)
+    for (const c of usual) {
+      if (out.length >= 5) break;
+      if (c.rgb && !out.some((x) => x.rgb.join() === c.rgb.join())) out.push({ rgb: c.rgb, name: c.name });
+    }
+    return out.slice(-5);
+  }
+
+  /** A colour's name: the one it is known by, or the colour itself, written the way a paint box writes it. */
+  colourName(rgb) {
+    const named = [...PEN_COLORS, ...MARKER_COLORS, ...PENCIL_COLORS].find((c) => c.rgb && c.rgb.join() === rgb.join());
+    if (named) return named.name;
+    const h = rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+    return `#${h.toUpperCase()}`;
   }
 
   /** Filled for the tool in hand: one tap changes what it writes with, or lies under the print. */
@@ -286,24 +369,112 @@ export class InkUI {
     if (!row) return;
     const tool = this.body.dataset.tool;
     const kind = TOOL_KIND[tool];
-    const colours = kind === 'pen' ? PEN_COLORS : kind === 'marker' ? MARKER_COLORS : null;
-    if (!colours) {
+    if (!kind) {
       row.hidden = true;
       return;
     }
-    if (row.dataset.kind !== kind) {
-      row.dataset.kind = kind;
-      row.innerHTML = colours
-        .map(
-          (c) =>
-            `<button type="button" class="swatch" data-ink="${c.id}" aria-label="${c.name}" title="${c.name}" style="--ink:${kind === 'marker' ? c.ui : css(c.rgb)}"></button>`,
-        )
-        .join('') + `<button type="button" class="swatch more" data-more="1" aria-label="All the colours" title="All the colours"><b aria-hidden="true">+</b></button>`;
+    const list = this.rowColours(tool);
+    const sig = `${kind}|${list.map((c) => c.rgb.join()).join('|')}`;
+    if (row.dataset.sig !== sig) {
+      row.dataset.sig = sig;
+      row.innerHTML =
+        list
+          .map(
+            (c) =>
+              `<button type="button" class="swatch" data-rgb="${c.rgb.join(',')}" aria-label="${c.name}" title="${c.name}" style="--ink:${css(c.rgb)}"></button>`,
+          )
+          .join('') + `<button type="button" class="swatch more" data-more="1" aria-label="All the colours" title="All the colours"><b aria-hidden="true">+</b></button>`;
     }
-    row.setAttribute('aria-label', kind === 'pen' ? 'Ink colour' : 'Highlighter colour');
+    row.setAttribute('aria-label', 'Ink colour');
     row.hidden = false;
-    const now = kind === 'pen' ? inkSettings.penColor().id : inkSettings.markerColor(tool).id;
-    for (const b of row.querySelectorAll('[data-ink]')) b.setAttribute('aria-pressed', String(b.dataset.ink === now));
+    const now = inkSettings.rgbOf(tool).join(',');
+    for (const b of row.querySelectorAll('[data-rgb]')) b.setAttribute('aria-pressed', String(b.dataset.rgb === now));
+  }
+
+  // ------------------------------------------------------------------ the colours themselves
+  /** The light shades the sheet offers: six families of six, pale enough to lie over print and leave it readable. */
+  lightShades() {
+    if (this._shades) return this._shades;
+    const out = [];
+    const HUES = [52, 100, 150, 200, 250, 330]; // yellow, green, mint, blue, violet, rose
+    const LIGHT = [0.9, 0.86, 0.82, 0.78, 0.74, 0.7];
+    for (let t = 0; t < LIGHT.length; t++) {
+      for (let h = 0; h < HUES.length; h++) {
+        const rgb = hslToRgb(HUES[h], 0.72 - t * 0.03, LIGHT[t]);
+        out.push({ rgb, name: `${hueName(HUES[h], LIGHT[t])}` });
+      }
+    }
+    this._shades = out;
+    return out;
+  }
+
+  /** Held: what to call this colour, so she can find it again by name. */
+  askPin(rgb) {
+    this._pinRgb = rgb;
+    const naming = $('cs-name');
+    if (!naming) return;
+    naming.hidden = false;
+    const input = naming.querySelector('input');
+    input.value = this.colourName(rgb);
+    input.select();
+  }
+
+  openColors(tool = this.body.dataset.tool) {
+    if (!tool) return;
+    this.colourTool = tool;
+    const sheet = $('colour-sheet');
+    if (!sheet) return;
+    sheet.hidden = false;
+    this.buildColors();
+    this.placeColors();
+  }
+
+  closeColors() {
+    const sheet = $('colour-sheet');
+    if (sheet) sheet.hidden = true;
+    const name = $('cs-name');
+    if (name) name.hidden = true;
+  }
+
+  /** The sheet: the light shades, the colours she pinned, and a way to any colour at all. */
+  buildColors() {
+    const grid = $('cs-grid');
+    const pins = $('cs-pins');
+    if (!grid) return;
+    const now = inkSettings.rgbOf(this.colourTool).join(',');
+    grid.innerHTML = this.lightShades()
+      .map(
+        (c) =>
+          `<button type="button" class="cs-sw" data-rgb="${c.rgb.join(',')}" aria-label="${c.name}" title="${c.name}" aria-pressed="${c.rgb.join(',') === now}" style="--c:${css(c.rgb)}"></button>`,
+      )
+      .join('');
+    const kept = inkSettings.pinned;
+    if (pins) {
+      pins.hidden = !kept.length;
+      pins.innerHTML = kept.length
+        ? `<span class="cs-k">Pinned</span>` +
+          kept
+            .map(
+              (c, i) =>
+                `<span class="cs-pin"><button type="button" class="cs-dot" data-rgb="${c.rgb.join(',')}" aria-label="${c.name}" title="${c.name}" style="--c:${css(c.rgb)}"></button><span class="cs-nm">${c.name}</span><button type="button" class="cs-x" data-unpin="${i}" aria-label="Unpin ${c.name}" title="Unpin">×</button></span>`,
+            )
+            .join('')
+        : '';
+    }
+  }
+
+  /** The sheet stands over the tray, and is never taller than two fifths of the screen. */
+  placeColors() {
+    const sheet = $('colour-sheet');
+    if (!sheet || sheet.hidden) return;
+    const row = $('ink-row');
+    const tray = $('tray');
+    const tops = [];
+    if (row && !row.hidden && row.offsetHeight) tops.push(row.getBoundingClientRect().top);
+    if (tray && !tray.hidden) tops.push(tray.getBoundingClientRect().top);
+    const foot = tops.length ? Math.min(...tops) : window.innerHeight;
+    sheet.style.maxHeight = `${Math.round(window.innerHeight * 0.4)}px`;
+    sheet.style.bottom = `${Math.round(window.innerHeight - foot + 8)}px`;
   }
 
   /** A little arrowhead on the arrow pen's own picture, so the tray says which pen it is. */
@@ -348,11 +519,13 @@ export class InkUI {
    */
   placeToolName() {
     const said = document.getElementById('tool-name');
+    const row = document.getElementById('ink-row');
+    const tray = document.getElementById('tray');
+    const trayBox = tray && !tray.hidden ? tray.getBoundingClientRect() : null;
+    // (the colours stand just over the tray, outside it: the tray clips whatever is drawn past its own edge)
+    if (row && !row.hidden && trayBox) row.style.bottom = `${Math.round(window.innerHeight - trayBox.top + 8)}px`;
     if (said) {
-      const row = document.getElementById('ink-row');
-      const tray = document.getElementById('tray');
       const rowBox = row && !row.hidden && row.offsetHeight ? row.getBoundingClientRect() : null;
-      const trayBox = tray && !tray.hidden ? tray.getBoundingClientRect() : null;
       const top = Math.min(rowBox ? rowBox.top : Infinity, trayBox ? trayBox.top : Infinity);
       if (Number.isFinite(top)) said.style.bottom = `${Math.round(window.innerHeight - top + 10)}px`;
     }
@@ -392,6 +565,12 @@ export class InkUI {
 
     this.syncInkRow();
 
+    // (undo and redo are in the row only while a drawing tool is in her hand: the rest of the time the row is the six
+    //  things she asked for, and nothing else)
+    for (const id of ['rb-undo', 'rb-redo']) {
+      const el = $(id);
+      if (el) el.hidden = !tool;
+    }
     $('rb-hand').setAttribute('aria-pressed', String(!tool));
 
     this.syncMini();
