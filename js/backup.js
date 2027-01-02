@@ -10,7 +10,7 @@ import { carry, setAlike } from './textbook.js';
 import { unzip, zip } from './zip.js';
 
 const VERSION = 1;
-const NOT_KEPT = /^folio\.(hint\.|test)/;
+const NOT_KEPT = /^folio\.(hint\.|test|geminiKey$)/;
 
 /** → a File. `step(i, n, title)` as it goes. */
 export async function makeBackup(metas, step = () => {}) {
