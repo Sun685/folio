@@ -45,6 +45,12 @@ export class RoomUI {
     more.addEventListener('input', (e) => {
       const { k } = e.target.dataset;
       if (!k) return;
+      // (the lamp on the page is the book's, not one lamp's: it stays where she put it whichever light is on)
+      if (k === 'page') {
+        L().pageLamp = parseFloat(e.target.value);
+        fill(e.target);
+        return;
+      }
       L().set(L().choice, k, parseFloat(e.target.value));
       fill(e.target);
       this.syncTime();
@@ -139,6 +145,8 @@ export class RoomUI {
     const seg = (b) => `<button type="button" role="radio" ${b}</button>`;
     box.innerHTML = [
       range('brightness', D.brightness, 0.05, { name: BRIGHT[id], from: 'dim', to: 'bright' }),
+      // the lamp's light on the pages, which is the pool it makes and the shade it throws, down to off
+      slider({ k: 'page', min: 0, max: 1, step: 0.05, value: L.pageLamp, name: 'Lamp on the page', from: 'off', to: 'on' }),
       D.warmth ? range('warmth', D.warmth, 25, { name: 'Warmth', from: '<svg></svg>', to: '<svg></svg>', style: `--tr:linear-gradient(90deg,${glow(D.warmth[0])},color-mix(in srgb,${glow(D.warmth[1])},#fff 45%))` }) : '',
       D.time
         ? `<div class="sl"><button type="button" class="ib" data-clock="1" aria-pressed="${!!s.clock}" aria-label="Follow the clock" title="Follow the clock">${ICON.clock}</button>${slider({ k: 'time', min: D.time[0], max: D.time[1], step: 0.25, value: s.time, name: 'Time of day', style: `--tr:${DAYLONG}` })
