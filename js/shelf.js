@@ -51,6 +51,8 @@ export class Shelf {
     this.group = new THREE.Group();
     this.group.name = 'shelf';
     app.scene.add(this.group);
+    this.deco = new THREE.Group(); // (the bookcase moves and hides whatever the table has standing between the books)
+    this.group.add(this.deco);
     this.all = new Map(); // book id → entry, kept across arrangements
     this.rows = [newRow()];
     this.mode = 'row';
@@ -304,6 +306,11 @@ export class Shelf {
   }
 
   /** How far down the screen the tallest book on the shelf reaches up (px): the room there is above it. */
+  /** The plank the books stand on, as the stage and the case want it: one row, no depth, a soft mirror. */
+  ground(down = 0) {
+    return { rows: [BASE_Y + down], sweep: true, back: SHELF_Z, front: SHELF_Z, mirror: 0.6 };
+  }
+
   headroom() {
     const tall = this.entries.reduce((h, e) => Math.max(h, e.d.Hc), 0) || 23.3;
     const { cameraBase, camera, height } = this.app;
