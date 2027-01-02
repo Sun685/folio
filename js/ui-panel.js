@@ -117,7 +117,7 @@ export class PanelUI {
            const s = spineSize(app, m);
            const p = read(m);
            const st = statusOf(m);
-           return `<li><button type="button" data-id="${esc(m.id)}" title="${esc(m.author ? `${m.title} — ${m.author}` : m.title)}" aria-label="${esc(m.author ? `${m.title}, ${m.author}` : m.title)}" class="${cur && cur.id === m.id ? 'here' : ''}"><span class="tick" aria-hidden="true">${ICON.check}</span><span class="sp" aria-hidden="true"><i class="cloth" data-kind="${bindingKind(m.look)}" style="--w:${s.w};--h:${s.h};--c:${m.look.cloth}"></i></span><span class="w"><b>${esc(m.title)}${st === 'read' ? TULIP : ''}</b>${m.author ? `<small>${esc(m.author)}</small>` : ''}${dateLine(m) ? `<small class="dates">${esc(dateLine(m))}</small>` : ''}<span class="pg" role="img" aria-label="${p} percent read"><i style="--p:${p}%"></i></span></span>${p ? `<span class="ring" style="--p:${p}" role="img" aria-label="${p} percent read"></span>` : ''}</button><button type="button" class="st" data-st="${esc(m.id)}" aria-label="Status: ${esc(STATUS_LABEL[st])}. Tap to change.">${esc(STATUS_SHORT[st])}</button></li>`;
+           return `<li><button type="button" data-id="${esc(m.id)}" title="${esc(m.author ? `${m.title} — ${m.author}` : m.title)}" aria-label="${esc(m.author ? `${m.title}, ${m.author}` : m.title)}" class="${cur && cur.id === m.id ? 'here' : ''}"><span class="tick" aria-hidden="true">${ICON.check}</span><span class="sp" aria-hidden="true"><i class="cloth" data-kind="${bindingKind(m.look)}" style="--w:${s.w};--h:${s.h};--c:${m.look.cloth}"></i></span><span class="w"><b>${esc(m.title)}${statusOf(m) === 'read' ? TULIP : ''}</b>${m.author ? `<small>${esc(m.author)}</small>` : ''}${dateLine(m) ? `<small class="dates">${esc(dateLine(m))}</small>` : ''}<span class="pg" role="img" aria-label="${p} percent read"><i style="--p:${p}%"></i></span></span>${p ? `<span class="ring" style="--p:${p}" role="img" aria-label="${p} percent read"></span>` : ''}</button><button type="button" class="st" data-st="${esc(m.id)}" aria-label="Status: ${esc(STATUS_LABEL[st])}. Tap to change.">${esc(STATUS_SHORT[st])}</button></li>`;
          })
          .join('')}</ul>
        <div id="to-bin" class="to-bin" hidden><button type="button" class="btn" data-act="bin" aria-label="Removed books" title="Removed books">${ICON.trash}<b></b></button></div>`,
@@ -242,7 +242,7 @@ export class PanelUI {
       `<ul class="rows books">${gone
         .map((m) => {
           const s = spineSize(app, m);
-          return `<li><button type="button" data-id="${esc(m.id)}" aria-label="Bring back ${esc(m.title)}"><span class="sp" aria-hidden="true"><i class="cloth" data-kind="${bindingKind(m.look)}" style="--w:${s.w};--h:${s.h};--c:${m.look.cloth}"></i></span><span class="w"><b>${esc(m.title)}${st === 'read' ? TULIP : ''}</b>${m.author ? `<small>${esc(m.author)}</small>` : ''}</span>${ICON.undo}</button></li>`;
+          return `<li><button type="button" data-id="${esc(m.id)}" aria-label="Bring back ${esc(m.title)}"><span class="sp" aria-hidden="true"><i class="cloth" data-kind="${bindingKind(m.look)}" style="--w:${s.w};--h:${s.h};--c:${m.look.cloth}"></i></span><span class="w"><b>${esc(m.title)}${statusOf(m) === 'read' ? TULIP : ''}</b>${m.author ? `<small>${esc(m.author)}</small>` : ''}</span>${ICON.undo}</button></li>`;
         })
         .join('')}</ul><section>${binRow('empty', 'Delete them for good', 'Delete them for good')}</section>`,
     );
