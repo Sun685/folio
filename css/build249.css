@@ -1,0 +1,125 @@
+/* Build 249: the notes list, restyled to her spec. Styling only - nothing here changes what a card does.
+
+   A card is its content, full width: an image at most 180px high, then the words. Under them a small footer holds the
+   time and a "صفحة N" chip. A voice note is one compact row with a 44px round play button. Everything is laid out with
+   logical properties, so an Arabic page reads right to left without a second set of rules. */
+
+/* ---- the card */
+.rows.notes li.written .w {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  text-align: start;
+}
+
+.rows.notes li.written .snip-img {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 10px;
+}
+
+.rows.notes li.written .snip-title {
+  font: 600 15px/1.4 var(--serif);
+  text-align: start;
+}
+
+.rows.notes li.written q {
+  display: block;
+  margin: 0;
+  font: italic 400 14px/1.5 var(--serif);
+  color: var(--text2);
+  text-align: start;
+}
+
+.rows.notes li.written .t {
+  display: block;
+  font: 400 15px/1.55 var(--ui);
+  white-space: pre-wrap;
+  text-align: start;
+}
+
+/* ---- the footer: the time, then the page chip */
+.rows.notes li.written .w {
+  position: relative;
+}
+
+.rows.notes li.written .when {
+  order: 3;
+  margin: 0;
+  font: 400 12px/1 var(--ui);
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rows.notes li.written .n {
+  order: 2;
+  display: inline-block;
+  margin: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  font: 500 12px/1 var(--ui);
+  color: var(--text2);
+  font-size: 0;
+}
+
+.rows.notes li.written .n::before {
+  content: 'صفحة ';
+  font-size: 12px;
+}
+
+.rows.notes li.written .n {
+  font-size: 12px;
+}
+
+/* the two of them sit on one line at the foot of the card, the time first */
+.rows.notes li.written .w {
+  flex-wrap: wrap;
+}
+
+.rows.notes li.written .w > .when,
+.rows.notes li.written .w > .n {
+  align-self: flex-start;
+}
+
+.rows.notes li.written .w > .when {
+  order: 2;
+}
+
+.rows.notes li.written .w > .n {
+  order: 3;
+}
+
+/* ---- a voice note: one compact row, a 44px round play button */
+.rows.notes li.voice .w,
+.rows.notes li.written .voice-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.rows.notes li.voice .play,
+.rows.notes li.written .voice-row .play {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+
+.rows.notes li.voice .play svg,
+.rows.notes li.written .voice-row .play svg {
+  width: 18px;
+  height: 18px;
+}
