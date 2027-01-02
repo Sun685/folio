@@ -11,7 +11,7 @@ const FAMILY = '"Folio Hand","Folio Hand Arabic","Segoe Script","Snell Roundhand
 /** The em of the writing, as a fraction of the page's width. */
 import * as pen from './hand-pen.js';
 
-export const HAND_SIZES = { s: 0.019, m: 0.025, l: 0.033 };
+export const HAND_SIZES = { s: 0.028, m: 0.036, l: 0.046 };
 // A hand has to be readable at arm's length, whatever the margin's width, and at these fractions a note in the margin
 // came out a line of specks. The scale is applied where the writing is laid out rather than to the fractions, so every
 // note grows - the ones she has already written as well as the ones she writes next, since a note keeps only which size
