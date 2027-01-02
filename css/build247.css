@@ -1,0 +1,82 @@
+/* Build 247: the note box, three rows, as she drew it.
+
+   Row 1: the ink colours, 30px, spread evenly across the width.
+   Row 2: the size slider, the full width.
+   Row 3: the four things she can do, 44px high, Done twice as wide as the others.
+   The field opens empty: no placeholder, and three ruled lines to write on.
+   The box takes the app's direction (dir is set on #note-edit from the page), so an English app lays it out left to
+   right and an Arabic one right to left, whatever the note's own text is. */
+
+#note-edit #ne-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+#note-edit .ne-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+#note-edit .ne-inks-row .ne-inks {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: space-between;
+  gap: 0;
+  width: 100%;
+}
+
+#note-edit .ne-ink {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+
+#note-edit .ne-size-row #ne-size {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+
+#note-edit .ne-btns .ne-b {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+#note-edit .ne-btns .ne-b svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Done: twice the width of the buttons beside it */
+#note-edit .ne-btns .ne-b.done {
+  flex: 0 0 88px;
+  width: 88px;
+  padding: 0 14px;
+}
+
+/* the field: no prompt text, and ruled lines to write on */
+#note-edit #ne-text {
+  min-height: 92px;
+  line-height: 30px;
+  padding: 0 2px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 29px,
+    color-mix(in srgb, var(--fg) 16%, transparent) 29px,
+    color-mix(in srgb, var(--fg) 16%, transparent) 30px
+  );
+  background-position: 0 2px;
+}
+
+#note-edit[data-mode='bar'] #ne-text {
+  min-height: 92px;
+  max-height: 30vh;
+}
