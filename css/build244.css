@@ -1,0 +1,30 @@
+/* Build 244: the note's words in the app's own hand.
+
+   The same two faces the page is written in (hand.js, FAMILY): "Folio Hand" is Caveat for Latin letters, "Folio Hand
+   Arabic" is Aref Ruqaa, a ruq'ah hand, for Arabic. They are carried inside the app (handfonts.js) and put into the
+   browser at startup by hand.ready().
+
+   The hand is only put on once those faces are up: html gets data-hand="up" when hand.ready() has resolved and the face
+   answers, so until then the field and the rows keep the face they had and her words are never blank.
+
+   The sizes are larger than the plain UI face they replace, because a script face runs small for its point size: 17px
+   of system sans is about 22px of Caveat. */
+
+html[data-hand='up'] #note-text {
+  font: 400 22px/1.6 'Folio Hand', 'Folio Hand Arabic', cursive;
+}
+
+html[data-hand='up'] #ne-text {
+  font: 400 19px/1.55 'Folio Hand', 'Folio Hand Arabic', cursive;
+}
+
+html[data-hand='up'] .rows.notes li.written .t {
+  font: 400 18px/1.5 'Folio Hand', 'Folio Hand Arabic', cursive;
+}
+
+/* The marker of the recording that is playing says so: a ring round it, and a stop sign in place of the microphone.
+   A tap on it stops it. */
+#note-dots button.playing {
+  background: #f3c96a;
+  box-shadow: 0 0 0 2px #2a2109, 0 1px 5px rgb(0 0 0 / 0.4);
+}
