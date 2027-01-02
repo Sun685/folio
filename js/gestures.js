@@ -183,7 +183,9 @@ export class Gestures {
 
     // (the scissors taken up: the drag on the page is the box of a snip, drawn where she draws it, and the page does not
     //  turn and nothing is written while it is in her hand)
-    if (this.snipArmed && this.phase === 'reading') {
+    // (a tap inside a snip she already has picks that one; only the scissors and a drag start a new box, so a tap to
+    //  edit never draws a second frame inside the first)
+    if (this.snipArmed && this.phase === 'reading' && !document.elementFromPoint(e.clientX, e.clientY)?.closest('.snip-box')) {
       const at = this.hitPage(e.clientX, e.clientY);
       const page = at ? at.page : this.pageHere && this.pageHere();
       if (page) {
