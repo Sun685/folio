@@ -719,6 +719,46 @@ export class NotesUI {
     this.toast('Saved as a file: ' + name, 3200);
   }
 
+  /**
+   * The latest recording on the page she is looking at, out through the phone's own share sheet, named for the book and
+   * the page. If the page carries several, the most recent one goes. A browser with no share sheet keeps the file.
+   */
+  async shareLatestOnPage() {
+    const r = this.app.reader;
+    if (!r || !r.isOpen || !r.meta) {
+      this.toast('Open a book first', 2200);
+      return;
+    }
+    const page = r.pageHere();
+    const list = (await store.voicesFor(r.meta.id).catch(() => [])).filter((v) => v && v.page === page && v.blob);
+    const latest = list.sort((a, b) => (b.madeAt || 0) - (a.madeAt || 0))[0];
+    if (!latest) {
+      this.toast('There is no recording on this page to share', 2600);
+      return;
+    }
+    const out = await voice.portable(latest.blob);
+    const name = `${r.meta.title} - صفحة ${r.pageName(page)}.${out.type === 'audio/mp4' ? 'm4a' : 'wav'}`;
+    const file = new File([out.blob], name, { type: out.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return; // (she closed the sheet: nothing to say)
+      }
+    }
+    // (no share sheet here: the file is kept instead, and she is told what happened rather than the button doing nothing)
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    this.toast('This browser has no share sheet: the recording was saved as ' + name, 4200);
+  }
+
   dropVoice() {
     while ((this.voices || []).length) this.dropVoiceAt(this.voices.length - 1);
     $('note-rec').textContent = 'Record';
@@ -1051,19 +1091,26 @@ export class NotesUI {
     const box = document.createElement('div');
     box.id = 'note-edit';
     box.hidden = true;
+    // (three rows: the inks, the size, and the four things she can do. The words open empty, with no grey prompt in the
+    //  field. The box takes the app's own direction, not the note's: an English app lays it out left to right.)
     box.innerHTML = `
-      <textarea id="ne-text" rows="2" placeholder="Write what you think…" dir="auto" autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
+      <textarea id="ne-text" rows="3" dir="auto" autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
       <div id="ne-bar">
-        <span class="ne-inks" role="group" aria-label="Ink colour"></span>
-        <input type="range" id="ne-size" min="0" max="2" step="1" value="1" aria-label="How large">
-        <button type="button" class="ne-b" data-ne="rec" aria-label="Record a voice note"></button>
-        <button type="button" class="ne-b" data-ne="del" aria-label="Delete this note"></button>
-        <button type="button" class="ne-b done" data-ne="done" aria-label="Done">Done</button>
+        <div class="ne-row ne-inks-row"><span class="ne-inks" role="group" aria-label="Ink colour"></span></div>
+        <div class="ne-row ne-size-row"><input type="range" id="ne-size" min="0" max="2" step="1" value="1" aria-label="How large"></div>
+        <div class="ne-row ne-btns">
+          <button type="button" class="ne-b" data-ne="rec" aria-label="Record a voice note"></button>
+          <button type="button" class="ne-b" data-ne="del" aria-label="Delete this note"></button>
+          <button type="button" class="ne-b" data-ne="share" aria-label="Share the latest recording on this page"></button>
+          <button type="button" class="ne-b done" data-ne="done" aria-label="Done">Done</button>
+        </div>
       </div>`;
+    box.dir = document.documentElement.getAttribute('dir') === 'rtl' ? 'rtl' : 'ltr';
     document.body.appendChild(box);
     this.editBox = box;
     box.querySelector('[data-ne="rec"]').innerHTML = ICON.voice;
     box.querySelector('[data-ne="del"]').innerHTML = ICON.close;
+    box.querySelector('[data-ne="share"]').innerHTML = ICON.share;
     const inks = box.querySelector('.ne-inks');
     inks.innerHTML = INKS.map(([key, rgb, name]) => `<button type="button" class="ne-ink" data-ne-ink="${key}" aria-label="${name}" title="${name}" style="--ink:rgb(${rgb.join(',')})"></button>`).join('');
     inks.addEventListener('click', (e) => {
@@ -1097,6 +1144,7 @@ export class NotesUI {
       if (b.dataset.ne === 'done') this.finishEdit();
       else if (b.dataset.ne === 'del') this.deleteEditingNote();
       else if (b.dataset.ne === 'rec') this.recordHere();
+      else if (b.dataset.ne === 'share') this.shareLatestOnPage();
     });
     return box;
   }
