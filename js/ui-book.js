@@ -464,6 +464,14 @@ export class BookUI {
   // ------------------------------------------------------------------ what you marked and wrote
   /** In the order of the pages: bookmarks (with a name, if you give them one), highlighted words, a look at what you wrote. */
   async fillNotes(box) {
+    // (the list is drawn over a book, not under a sheet: a note she was writing is saved and put away first, whichever
+    //  way the list was asked for - the tab, a tap on the notes button, or a refresh after a note changed)
+    const ui = window.folio && window.folio.ui;
+    if (ui && ui.editing) {
+      try {
+        await ui.finishEdit();
+      } catch {}
+    }
     const r = this.app.reader;
     const { meta, ink } = r;
     const outline = r.outline || meta.outline || [];
