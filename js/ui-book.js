@@ -67,6 +67,11 @@ export class BookUI {
   }
 
   async copy(text) {
+    // (a scanned page has no words to take: saying so is better than copying nothing and calling it copied)
+    if (!String(text || '').trim()) {
+      this.toast('There are no words on this page to copy', 2400);
+      return false;
+    }
     try {
       await navigator.clipboard.writeText(text);
       this.toast('Copied', 1200);
