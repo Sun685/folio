@@ -538,6 +538,33 @@ export class NotesUI {
     bars.forEach((b, k) => b.classList.toggle('on', k < n));
   }
 
+  /** A voice played from its marker on the page: the sound starts, and the strip at the foot says what is playing. */
+  async playMarkerVoice(ids) {
+    try {
+      if (this.markerAudio) {
+        this.markerAudio.pause();
+        this.markerAudio = null;
+      }
+      const first = await store.getVoice(ids[0]);
+      if (!first || !first.blob) {
+        this.toast('That recording could not be opened.', 2600);
+        return;
+      }
+      const a = new Audio();
+      this.markerAudio = a;
+      a.src = URL.createObjectURL(first.blob);
+      a.addEventListener('ended', () => {
+        this.markerAudio = null;
+        this.toast('', 300);
+      });
+      await a.play();
+      const s = Math.max(0, Math.round((first.ms || 0) / 1000));
+      this.toast(ids.length > 1 ? `Playing 1 of ${ids.length} recordings` : `Voice note · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, Math.max(2500, (first.ms || 0) + 800));
+    } catch (err) {
+      this.toast('That recording could not be played.', 2600);
+    }
+  }
+
   /** One at a time, as a notes app plays them. */
   playVoiceAt(i) {
     const v = (this.voices || [])[i];
@@ -1582,7 +1609,16 @@ export class NotesUI {
       parts.push(`<button type="button" data-note="${i}" style="left:${Math.round(q[0] - 13)}px;top:${Math.round(q[1] - 13)}px" aria-label="${esc(`${what} on page ${r.pageName(n.page)}`)}">${said ? ICON.voice : ICON.mark}</button>`);
     });
     dots.innerHTML = parts.join('');
-    for (const b of dots.querySelectorAll('[data-note]')) b.addEventListener('click', () => this.openNote(here[+b.dataset.note]));
+    for (const b of dots.querySelectorAll('[data-note]')) {
+      b.addEventListener('click', () => {
+        const n = here[+b.dataset.note];
+        const ids = voiceIdsOf(n);
+        // (the marker is a recording: a tap starts it and says what it is. Nothing opens to be edited - the note itself
+        //  is one tap away in the book's own notes list.)
+        if (ids.length) return this.playMarkerVoice(ids);
+        this.openNote(n);
+      });
+    }
     this.syncNoteBadge();
   }
 
