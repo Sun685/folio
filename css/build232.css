@@ -82,9 +82,6 @@
 #tray .tray-tools > #rb-snip {
   order: 10;
 }
-#tray .tray-tools > #rb-camera {
-  order: 11;
-}
 #tray .tray-tools > #rb-mag {
   order: 12;
 }
