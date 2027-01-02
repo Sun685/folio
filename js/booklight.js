@@ -48,6 +48,9 @@ export class BookLight {
       if (slots[g]) v.copy(roomLight.flameC.value[g]).multiplyScalar(1 / (s * s * this.lit[g].power));
       else v.set(0, 0, 0);
     });
+    // how much of the lamp reaches the pages at all: her slider in the lamp menu, off at 0
+    const pageK = this.app.lighting ? this.app.lighting.pageLamp : 1;
+    U.flame1.value.multiplyScalar(pageK);
     // a shade and a window's pattern are flame 1's
     const one = this.lit[1];
     if (one && one.cone) {
