@@ -211,7 +211,7 @@ async function capture(page, box) {
   if (box.x1 - box.x0 < 0.02 || box.y1 - box.y0 < 0.02) return;
   r.snipArmed = false;
   cutBtn.setAttribute('aria-pressed', 'false');
-  const note = { id: crypto.randomUUID(), bookId: r.meta.id, page, snip: box, title: '', text: '', u: 0.96, v: box.y0, madeAt: Date.now(), changedAt: Date.now(), book: name(), label: r.pageName(page) };
+  const note = { id: crypto.randomUUID(), bookId: r.meta.id, page, snip: box, title: '', text: '', u: 0.96, v: 1 - box.y0, madeAt: Date.now(), changedAt: Date.now(), book: name(), label: r.pageName(page) };
   // (nothing waits on a picture: the snip exists the moment she lets go, and the box is drawn from its corners)
   await store.putNote(note);
   window.folio.ui.forgetNotes?.();
