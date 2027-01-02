@@ -86,6 +86,7 @@ export class Lighting {
         if (LIGHTS[saved.room] && !LIGHTS[saved.room].timer) d.room = saved.room;
         if (saved.day >= DIM[0] && saved.day <= DIM[1]) d.day = saved.day;
         d.dark = !!saved.dark;
+        if (saved.page >= 0 && saved.page <= 1) d.page = saved.page;
         for (const id in d.settings) Object.assign(d.settings[id], (saved.settings || {})[id] || {});
       }
     } catch {
@@ -128,6 +129,18 @@ export class Lighting {
     this.store.day = clamp(v, ...DIM);
     this.save();
     this.dayMoved = true;
+    this.app.invalidate();
+  }
+  /**
+   * How much of the lamp's own light falls on the pages: its pool, the shade it throws and the shadow it leaves by the
+   * spine. 1 is the lamp as it was, 0 takes it off the page entirely and leaves the room's light.
+   */
+  get pageLamp() {
+    return typeof this.store.page === 'number' ? this.store.page : 1;
+  }
+  set pageLamp(v) {
+    this.store.page = clamp(v, 0, 1);
+    this.save();
     this.app.invalidate();
   }
   /** Dark pages with light print, in an open book. */
