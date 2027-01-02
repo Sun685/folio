@@ -264,6 +264,16 @@ export function allNotes() {
   return tx(['notes'], 'readonly', (t) => reqP(t.objectStore('notes').getAll()));
 }
 
+/** Something small kept beside the books' covers, out of the way of them: the steps taken, so they can be taken back
+ *  (doings.js). It is not a note on a page and never shows in them. */
+export function putAside(name, note) {
+  return tx(['covers'], 'readwrite', (t) => void t.objectStore('covers').put({ id: `|${name}`, note }));
+}
+export async function getAside(name) {
+  const r = await tx(['covers'], 'readonly', (t) => reqP(t.objectStore('covers').get(`|${name}`)));
+  return r ? r.note : null;
+}
+
 export function putNote(note) {
   return tx(['notes'], 'readwrite', (t) => {
     t.objectStore('notes').put(note);
