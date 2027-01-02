@@ -892,32 +892,37 @@ html[data-boot-theme='dark'] #boot { background: #000; color: #f4f4f0; }
 
 <nav id="tray" aria-label="Pages and tools" hidden>
 
-  <div class="ink-row" id="ink-row" role="group" aria-label="Ink colour" hidden></div>
-
   <button type="button" class="ib" id="rb-back" hidden></button>
 
-  <div class="tray-row tray-nav">
-    <button type="button" class="ib" id="rb-prev" data-i="left" data-n="Previous page"></button>
+  <!-- The row she reads by: the page's place, the pen, the highlighter, the snip, the voice note, and More. Undo and
+       redo join it only while a drawing tool is in her hand; the rest of the tools wait in More. -->
+  <div class="tray-row tray-tools" role="group" aria-label="Tools">
     <button type="button" id="rb-pages" aria-label="Go to a page"><span id="rb-left">1</span><i aria-hidden="true">–</i><span id="rb-right">2</span></button>
+    <button type="button" class="ib" id="rb-undo" data-i="undo" data-n="Undo" disabled></button>
+    <button type="button" class="ib" id="rb-redo" data-i="redo" data-n="Redo" disabled></button>
+    <button type="button" id="rb-pen" data-tool="pen" aria-pressed="false"></button>
+    <button type="button" id="rb-yellow" data-tool="yellow" aria-pressed="false"></button>
+    <button type="button" id="rb-rec" aria-label="Record a voice note" title="Record a voice note"></button>
+    <button type="button" class="ib" id="rb-tray-more" data-i="more" data-n="More tools" aria-haspopup="true" aria-expanded="false"></button>
+  </div>
+  <!-- (the tools that left the row: kept whole, so every one of them still does exactly what it did, and reached from
+       the More menu above the tray) -->
+  <div class="tray-row tray-rest" id="tray-rest" hidden>
+    <button type="button" class="ib" id="rb-prev" data-i="left" data-n="Previous page"></button>
     <button type="button" class="ib" id="rb-next" data-i="right" data-n="Next page"></button>
     <button type="button" class="ib" id="rb-bookmark" data-i="flag" data-n="Bookmark" aria-pressed="false"></button>
-  </div>
-  <div class="tray-row tray-tools" role="group" aria-label="Tools">
-    <button type="button" id="rb-pen" data-tool="pen" aria-pressed="false"></button>
     <button type="button" id="rb-arrow" data-tool="arrow" aria-pressed="false" hidden></button>
     <button type="button" id="rb-pencil" data-tool="pencil" aria-pressed="false"></button>
     <button type="button" id="rb-ruler" data-tool="ruler" aria-pressed="false" hidden></button>
-    <button type="button" id="rb-yellow" data-tool="yellow" aria-pressed="false"></button>
     <button type="button" id="rb-eraser" data-tool="eraser" aria-pressed="false"></button>
     <button type="button" id="rb-note" aria-label="A handwritten note: tap the page where it should go, or pick a line first" title="A handwritten note"></button>
     <button type="button" class="ib" id="rb-hand" data-i="hand" aria-label="Put the tool down" title="Put the tool down: turn and move the pages"></button>
-    <button type="button" id="rb-rec" aria-label="Record a voice note" title="Record a voice note"></button>
     <button type="button" class="ib" id="rb-mag" data-i="glass" data-n="Reading glass" aria-pressed="false"></button>
-    <button type="button" class="ib" id="rb-undo" data-i="undo" data-n="Undo" disabled></button>
-    <button type="button" class="ib" id="rb-redo" data-i="redo" data-n="Redo" disabled></button>
   </div>
   <p class="tray-tool-name" id="tool-name" aria-live="polite"></p>
 </nav>
+<!-- (the colours stand over the tray, outside it: the tray clips what is drawn past its edge) -->
+<div class="ink-row" id="ink-row" role="group" aria-label="Ink colour" hidden></div>
 <button type="button" id="tray-mini" aria-label="Tools"></button>
 <span id="tray-mini-name" hidden></span>
 <!-- The way to the translation that does not depend on the selection bar: it is in the app's own layer, at a
@@ -975,11 +980,40 @@ html[data-boot-theme='dark'] #boot { background: #000; color: #f4f4f0; }
   <button type="button" role="menuitem" id="menu-share"><span data-i="share"></span>Share with its notes</button>
 </div>
 
+<!-- What left the tray: every tool that used to stand in the row, in the order it stood there. Each one is the same
+     button, tapped from here, so nothing about it changes. -->
+<div class="pop menu" id="tray-menu" role="menu" aria-label="More tools" hidden>
+  <button type="button" role="menuitem" data-for="rb-prev"><span data-i="left"></span>Previous page</button>
+  <button type="button" role="menuitem" data-for="rb-next"><span data-i="right"></span>Next page</button>
+  <button type="button" role="menuitem" data-for="rb-bookmark"><span data-i="flag"></span>Bookmark</button>
+  <button type="button" role="menuitem" data-for="rb-pencil"><span data-pic="pencil"></span>Pencil</button>
+  <button type="button" role="menuitem" data-for="rb-eraser"><span data-pic="eraser"></span>Eraser</button>
+  <button type="button" role="menuitem" data-for="rb-note"><span data-pic="note"></span>Handwritten note</button>
+  <button type="button" role="menuitem" data-for="rb-hand"><span data-i="hand"></span>Put the tool down</button>
+  <button type="button" role="menuitem" data-for="rb-mag"><span data-i="glass"></span>Reading glass</button>
+</div>
+
 <textarea id="note-in" aria-label="A note on the page" rows="1" autocapitalize="sentences" spellcheck="false" hidden></textarea>
 <i id="caret" aria-hidden="true" hidden></i>
 
 
 <div class="pop" id="ink-pop" aria-label="Tool" hidden tabindex="-1"></div>
+
+<!-- The colours themselves: a short sheet over the tray, never taller than two fifths of the screen. Light shades first,
+     because a wash has to leave the print under it readable; then the colours she pinned, by the names she gave them;
+     then any colour at all, from the phone's own picker. Held on a colour, it is pinned and she names it. -->
+<div class="pop" id="colour-sheet" aria-label="Colours" hidden tabindex="-1">
+  <div class="cs-name" id="cs-name" hidden>
+    <input type="text" maxlength="24" placeholder="Name this colour" aria-label="Name this colour" autocomplete="off">
+    <button type="button" class="btn">Pin</button>
+  </div>
+  <div class="cs-pins" id="cs-pins" role="group" aria-label="Your colours" hidden></div>
+  <div class="cs-grid" id="cs-grid" role="group" aria-label="Light shades"></div>
+  <div class="cs-foot">
+    <button type="button" class="btn" id="cs-custom">Custom…</button>
+    <input type="color" id="cs-input" value="#ffe066" aria-label="A colour of your own">
+  </div>
+</div>
 
 <aside id="panel" hidden tabindex="-1">
   <div class="panel-head"><h2 id="panel-name"></h2><div id="panel-tools"></div><button type="button" class="ib" id="panel-close" data-i="close" data-n="Close"></button></div>
