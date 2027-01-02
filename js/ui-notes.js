@@ -247,10 +247,16 @@ export class NotesUI {
     }
     if (this.rec) return this.toggleRecording(); // (already recording: the button stops it)
     // (no sheet and no box: a small capsule with the time and the wave, the book still in front of her)
-    const here = r.pageHere();
-    if (this.noteSheet && !this.noteSheet.hidden && this.editing && this.editing.page === here) return this.toggleRecording();
-    this.editing = { page: here, u: 0.5, v: 0.5, text: '', hand: false, handSize: 'm', handWhere: 'tap' };
-    this.voices = [];
+    // (the note she is writing is the note the recording belongs to: the microphone adds to it, and never puts a blank
+    //  note in its place, which is how the words she was writing lost their note and came back as a second one)
+    const editing = !!(this.editing && this.editBox && !this.editBox.hidden);
+    if (!editing) {
+      const here = r.pageHere();
+      if (this.noteSheet && !this.noteSheet.hidden && this.editing && this.editing.page === here) return this.toggleRecording();
+      this.editing = { page: here, u: 0.5, v: 0.5, text: '', hand: false, handSize: 'm', handWhere: 'tap' };
+      this.voices = [];
+    }
+    this.recInto = editing;
     this.showCapsule();
     await this.toggleRecording();
   }
@@ -413,6 +419,13 @@ export class NotesUI {
     // (made from the tray: it goes straight onto the page, and the capsule goes away)
     if (this.cap && !this.cap.hidden) {
       this.cap.hidden = true;
+      // (unless a note was open: then it belongs to that note, and Done saves it with the words)
+      if (this.recInto) {
+        this.recInto = false;
+        this.renderVoices();
+        this.toast('Recording added to this note', 2000);
+        return;
+      }
       await this.saveVoiceOnly();
       return;
     }
@@ -1176,6 +1189,8 @@ export class NotesUI {
     if (!d) return;
     const now = Date.now();
     const note = { ...d, id: d.id || newId(), text: ($('ne-text').value || '').trim(), madeAt: d.madeAt || now, changedAt: now };
+    // (a recording made while she was writing belongs to this note: it is written down here, before the note is)
+    await this.keepVoices(note, this.voices || [], now);
     // (an emptied field is written too: the writing on the page goes as she deletes it, not when she taps Done)
     d.id = note.id;
     await store.putNote(note);
@@ -1200,13 +1215,15 @@ export class NotesUI {
     // (the recordings the note already had are read back when it opens: Done waits for them as it waits for the audio)
     await (this.voicesLoading || Promise.resolve()).catch(() => {});
     const text = ($('ne-text').value || '').trim();
-    // (a snip is a thing in itself, whether or not it has words of its own; a new note with nothing in it is not kept)
-    if (text || d.id) await this.relayEdit();
+    // (a snip is a thing in itself, whether or not it has words of its own, and so is a recording: a new note with
+    //  nothing in it at all is the only one not kept)
+    if (text || d.id || (this.voices || []).length) await this.relayEdit();
     this.closeNote();
   }
 
   closeNote() {
     this.editing = null;
+    this.recInto = false;
     if (this.rec) this.stopRecording();
     this.releaseMic();
     clearTimeout(this.editT);
@@ -1215,6 +1232,53 @@ export class NotesUI {
     if (this.app.reader) this.app.reader.spotPicking = false;
     document.documentElement.classList.remove('spot-picking');
     if (this.noteSheet) this.noteSheet.hidden = true;
+  }
+
+  /**
+   * A note's recordings, kept: the new ones written down, the ones she removed taken away, and the note's ids brought up
+   * to date. Called from both ways of saving, so a recording made while writing is never dropped.
+   */
+  async keepVoices(note, list, now) {
+    // (nothing in hand and nothing removed: the note's own recordings are left exactly as they are)
+    if (!list.length && !(this.voiceGone || []).length) return note;
+    const ids = [];
+    for (const v of list) {
+      if (v.id) {
+        ids.push(v.id);
+        continue;
+      }
+      const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      try {
+        await store.putVoice({
+          id,
+          bookId: note.bookId,
+          page: v.page ?? note.page,
+          quote: note.quote || '',
+          u: note.u,
+          v: note.v,
+          ms: v.ms,
+          mime: v.mime,
+          bytes: v.bytes,
+          madeAt: now,
+          blob: v.blob,
+        });
+      } catch (err) {
+        // (no room left: say it, rather than lose the recording quietly)
+        this.toast('No room left on this device: that recording could not be saved.', 7000);
+        continue;
+      }
+      v.id = id;
+      ids.push(id);
+    }
+    for (const id of this.voiceGone || []) await store.deleteVoice(id).catch(() => {});
+    if (ids.length) {
+      note.voiceIds = ids;
+      note.voiceId = ids[0]; // (what the notes list and the page's own dot have always read)
+    } else {
+      delete note.voiceIds;
+      delete note.voiceId;
+    }
+    return note;
   }
 
   async saveNote() {
@@ -1259,42 +1323,7 @@ export class NotesUI {
       this.selStart = null;
     }
     // every recording she made in this note goes in beside the words - or on its own, and more than one of them
-    const ids = [];
-    for (const v of list) {
-      if (v.id) {
-        ids.push(v.id);
-        continue;
-      }
-      const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      try {
-        await store.putVoice({
-          id,
-          bookId: note.bookId,
-          page: v.page ?? note.page,
-          quote: note.quote || '',
-          u: note.u,
-          v: note.v,
-          ms: v.ms,
-          mime: v.mime,
-          bytes: v.bytes,
-          madeAt: now,
-          blob: v.blob,
-        });
-      } catch (err) {
-        // (no room left: say it, rather than lose the recording quietly)
-        this.toast('No room left on this device: that recording could not be saved.', 7000);
-        continue;
-      }
-      ids.push(id);
-    }
-    for (const id of this.voiceGone || []) await store.deleteVoice(id).catch(() => {});
-    if (ids.length) {
-      note.voiceIds = ids;
-      note.voiceId = ids[0]; // (what the notes list and the page's own dot have always read)
-    } else {
-      delete note.voiceIds;
-      delete note.voiceId;
-    }
+    await this.keepVoices(note, list, now);
     // in the margin: where it stands, how large, and in which of her inks — worked out now, so it never moves under her
     const inMargin = $('note-hand') && $('note-hand').checked && !!text;
     if (inMargin) {
