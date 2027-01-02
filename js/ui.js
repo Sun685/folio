@@ -45,6 +45,7 @@ export class UI {
   bind() {
     const r = () => this.app.reader;
     const on = (id, fn) => $(id).addEventListener('click', fn);
+    on('case-btn', () => this.app.bookcase.toggle()); // one step back from the table
     on('rb-close', () => r().close());
     on('rb-prev', () => r().prev());
     on('rb-next', () => r().next());
@@ -237,8 +238,40 @@ export class UI {
 
   // ------------------------------------------------------------------ the bar
   /** In a bookcase, the name of the shelf you are at stands in the bar. */
+  /** Before the bookcase, or at the table. */
+  setCase(on) {
+    const b = $('case-btn');
+    if (b) b.setAttribute('aria-pressed', String(!!on));
+    this.syncInfo();
+  }
+
+  /** "i" tells of one book; before the bookcase there is one only when it is drawn out of its row. */
+  syncInfo() {
+    const { app } = this;
+    const btn = $('details-btn');
+    if (!app.bookcase || !app.bookcase.open) {
+      if (btn) btn.disabled = !app.metas.length;
+      return;
+    }
+    const m = app.meantMeta ? app.meantMeta() : null;
+    if (btn) btn.disabled = !m;
+    if (this.panelMode !== 'details' || (m && m.id === this.detailsOf)) return;
+    if (m && this.openDetails) this.openDetails(m);
+    else if (this.closePanel) this.closePanel();
+  }
+
+  /** While something is carried: what it is, in the line a word about it goes. */
+  carrying(sign) {
+    const t = $('toast');
+    if (this.taken) this.taken(false);
+    clearTimeout(this.toastT);
+    t.style.setProperty('--p', 0);
+    t.firstElementChild.innerHTML = `<span class="bin">${sign}</span>`;
+    t.classList.add('on');
+  }
+
   setShelfName(name) {
-    this.shelfName = name || '';
+    this.shelfName = Array.isArray(name) ? name.join(' / ') : name || '';
     this.syncName();
   }
 
@@ -255,7 +288,7 @@ export class UI {
 
   setCount(n) {
     $('empty').hidden = n > 0;
-    for (const id of ['details-btn', 'now-btn', 'find-btn', 'sort-btn']) $(id).disabled = n === 0;
+    for (const id of ['details-btn', 'now-btn', 'find-btn', 'sort-btn', 'case-btn']) $(id).disabled = n === 0;
   }
 
   setTheme(theme) {
