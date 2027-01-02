@@ -813,7 +813,11 @@ export class NotesUI {
 
   openNote(draft = {}) {
     const r0 = this.app.reader;
+    // (everything the note already was comes with it: a snip keeps its rectangle, its picture and its place on the page.
+    //  Built from a list of fields instead, the snip was dropped on the way in, and saving the note wrote it back without
+    //  its rectangle - the snip disappeared the moment she wrote on it.)
     const d = {
+      ...draft,
       id: draft.id,
       bookId: draft.bookId || (r0.isOpen ? r0.meta.id : null),
       page: draft.page ?? 1,
@@ -1580,15 +1584,18 @@ export class NotesUI {
       f = document.createElement('div');
       f.id = 'snip-frame';
       f.hidden = true;
+      // (what she asked for on a snip: Delete, and a note of its own. Share stays. The picture, when it is missing, is a
+      //  small thing under the frame and not one of the three.)
       f.innerHTML = `<img class="sf-pic" alt="" draggable="false" hidden>
         <span class="sf-h" data-h="nw"></span><span class="sf-h" data-h="ne"></span>
         <span class="sf-h" data-h="sw"></span><span class="sf-h" data-h="se"></span>
+        <button type="button" class="sf-note" data-snip-do="note" hidden></button>
         <div class="sf-btns">
-          <button type="button" class="sf-b" data-snip-do="edit">Edit</button>
-          <button type="button" class="sf-b" data-snip-do="share">Share</button>
           <button type="button" class="sf-b" data-snip-do="del">Delete</button>
-          <button type="button" class="sf-b" data-snip-do="pic">Make the picture</button>
-        </div>`;
+          <button type="button" class="sf-b" data-snip-do="note">Add a note</button>
+          <button type="button" class="sf-b" data-snip-do="share">Share</button>
+        </div>
+        <button type="button" class="sf-pic-b" data-snip-do="pic" hidden>Make the picture</button>`;
       document.body.appendChild(f);
       this.snipFrame = f;
       f.addEventListener('click', (e) => {
@@ -1607,12 +1614,20 @@ export class NotesUI {
       }
     }
     f.querySelector('[data-snip-do="pic"]').hidden = !!n.img;
+    // (the note it carries, said on the frame itself: what she wrote belongs to the snip, and is read with it)
+    const caption = f.querySelector('.sf-note');
+    const words = String(n.text || '').trim();
+    caption.textContent = words || (n.title || '').trim();
+    caption.hidden = !caption.textContent;
+    const noteBtn = f.querySelector('.sf-btns [data-snip-do="note"]');
+    if (noteBtn) noteBtn.textContent = words || n.title ? 'The note' : 'Add a note';
     f.hidden = false;
     // (the frame opens at once: the page as the screen has it is shown first, and the sharp picture takes its place when
     //  it is ready - the same box either way, so nothing jumps. Share waits for the sharp one.)
     const pic = f.querySelector('.sf-pic');
     const share = f.querySelector('[data-snip-do="share"]');
-    share.disabled = true;
+    // (a snip that already has its picture can be shared at once; only one still being cut waits)
+    share.disabled = !n.img;
     const show = (url) => {
       pic.onload = () => this.drawSnipFrame();
       pic.src = url;
