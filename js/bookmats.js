@@ -762,7 +762,9 @@ void main() {
   float dye = smoothstep(0.2, 0.38, dot(ink.rgb, vec3(0.2126, 0.7152, 0.0722)));
   vec3 glow = night + 0.17 * ink.rgb * ink.rgb;
   vec3 pen = turned(min(ink.rgb, vec3(1.0)));
-  night = mix(night, mix(pen, glow, dye), ink.a);
+  // (a pen's ink is a multiply here too: it darkens what it covers and the print still shows through it, where
+  //  laying the ink over the page hid the very words she drew across. A wash is still the glow it was.)
+  night = mix(night * mix(vec3(1.0), pen, ink.a), mix(pen, glow, dye), dye * ink.a);
   col = mix(col * mix(vec3(1.0), ink.rgb, ink.a), night, dusk);
 #else
   col *= mix(vec3(1.0), ink.rgb, ink.a);
