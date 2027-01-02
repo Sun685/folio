@@ -30,8 +30,13 @@ export class Notes {
       field().value = txt.t;
       this.ink.lift(page, old);
     } else {
-      n = { page, y: v, was: [], as: makeStroke(this.tool), ...this.roomAt(page, u) };
-      n.y += 4 * n.unit;
+      const room = this.roomAt(page, u, v);
+      // (a page printed to its edges may have nowhere for the words: better to say so than to write over the print)
+      if (!room) {
+        this.app.ui.toast('There is no empty paper here for a note', 3400);
+        return;
+      }
+      n = { page, was: [], as: makeStroke(this.tool), ...room };
       field().value = '';
     }
     n.aspect = aspect;
@@ -43,25 +48,93 @@ export class Notes {
     f.focus({ preventScroll: true });
     f.setSelectionRange(f.value.length, f.value.length);
     this.app.ui.writing();
+    // (a page's print is read the first time it is asked for: if it was not at hand, the words are placed again once it is)
+    if (this.text && !this.text.words(page)) {
+      this.text.words(page, () => {
+        if (this.note !== n) return;
+        const room = this.roomAt(page, u, v);
+        if (!room) return;
+        Object.assign(n, room);
+        this.layNote();
+      });
+    }
   }
 
-  /** How long the lines can be that begin at u: as far as the paper is empty, beside the text or as wide as it. */
-  roomAt(page, u) {
+  /** The paper already spoken for on a page: the print, and ink that is not this note's. */
+  busyOn(page) {
     const t = this.text && this.text.words(page);
-    const at = (list, k) => list.sort((a, b) => a - b)[Math.floor(k * (list.length - 1))];
+    const out = [];
+    for (const q of (t && t.lines) || []) out.push({ x0: q.x0, x1: q.x1, y0: q.y0, y1: q.y1 });
+    for (const s of this.ink.marks.get(page) || []) {
+      let x0 = 1;
+      let x1 = 0;
+      let y0 = 1;
+      let y1 = 0;
+      for (let i = 0; i + 1 < s.pts.length; i += 2) {
+        const a = s.pts[i];
+        const b = s.pts[i + 1];
+        if (a < x0) x0 = a;
+        if (a > x1) x1 = a;
+        if (b < y0) y0 = b;
+        if (b > y1) y1 = b;
+      }
+      if (x1 > x0) out.push({ x0, x1, y0, y1 });
+    }
+    return out;
+  }
+
+  /** The clear band in the column from x to x + w that holds `need`, the one the tap is in or the first below it; else the last above it. */
+  clearAt(busy, x, w, need, near) {
+    const TOP = 0.02;
+    const FOOT = 0.988;
+    const bands = busy
+      .filter((b) => b.x1 > x + 0.002 && b.x0 < x + w - 0.002)
+      .map((b) => [Math.max(TOP, b.y0), Math.min(FOOT, b.y1)])
+      .sort((a, b) => a[0] - b[0]);
+    const gaps = [];
+    let head = TOP;
+    for (const [a, b] of bands) {
+      if (b <= head) continue;
+      if (a > head) gaps.push([head, Math.min(a, FOOT)]);
+      head = Math.max(head, b);
+      if (head >= FOOT) break;
+    }
+    if (head < FOOT) gaps.push([head, FOOT]);
+    const fits = gaps.filter(([a, b]) => b - a >= need);
+    if (!fits.length) return null;
+    return fits.find(([, b]) => b >= near) || fits[fits.length - 1];
+  }
+
+  /**
+   * Where the words go: clear paper for them near the tap, below it first (a note usually goes under the line it is
+   * written beside), then above it, then in a margin - as wide a line as that paper allows. Null if the page has no
+   * room big enough: her pages are printed to the edges, and words written over the print cannot be read.
+   */
+  roomAt(page, u, v) {
+    const t = this.text && this.text.words(page);
+    const at = (list, k) => list.slice().sort((a, b) => a - b)[Math.floor(k * (list.length - 1))];
     const lines = (t && t.lines) || [];
     const l = lines.length > 3 ? at(lines.map((q) => q.x0), 0.1) : 0.12;
     const r = lines.length > 3 ? at(lines.map((q) => q.x1), 0.9) : 0.9;
-    let from = 0.02;
-    let to = 0.992;
-    if (u > r - 0.01) from = r + 0.01;
-    else if (u < l + 0.005) to = l - 0.012;
-    else to = Math.max(r, u + 0.1);
-    // (a tap close to where the paper ends: the line begins further in)
-    const x = clamp(u, from, Math.max(from, to - Math.min(0.11, to - from)));
     const u1 = UNIT / this.ink.aspect;
-    const unit = UNIT * clamp((to - x) / u1 / 100, 0.84, 1);
-    return { x, wide: ((to - x) * this.ink.aspect) / unit, unit };
+    const tall = 34 * UNIT; // (a line of letters, and the air above it)
+    const busy = this.busyOn(page);
+    // a line as wide as the print, then narrower, each near the tap and in either margin
+    const widths = [r - l, 0.6, 0.42, 0.26].filter((w) => w >= 0.16);
+    const starts = (w) => {
+      const keep = (x) => +clamp(x, 0.02, 0.992 - w).toFixed(4);
+      return [...new Set([keep(u - 0.2 * w), keep(l), keep(r - w), keep(0.02), keep(0.992 - w)])];
+    };
+    for (const w of widths) {
+      for (const x of starts(w)) {
+        const unit = UNIT * clamp(w / u1 / 100, 0.84, 1);
+        const gap = this.clearAt(busy, x, w, tall + 8 * unit, v - 2 * unit);
+        if (!gap) continue;
+        const y = clamp(v, gap[0] + 9 * unit, gap[1] - 3 * unit);
+        return { x, wide: (w * this.ink.aspect) / unit, unit, y };
+      }
+    }
+    return null;
   }
 
   /** What stands in the field, as strokes on the page. */
@@ -87,9 +160,44 @@ export class Notes {
       if (f[0].gf != null) s.gf = f.map((q) => +q.gf.toFixed(2));
       return s;
     });
+    // (the words may have grown into the print: they are moved, once, to the nearest clear paper that holds them)
+    if ((n.moves || 0) < 3 && n.strokes.length) {
+      const box = this.blockOf(n.strokes);
+      const busy = this.busyOn(n.page);
+      const air = 3 * unit;
+      const hits = busy.some((b) => b.x1 > box.x0 + 0.002 && b.x0 < box.x1 - 0.002 && b.y1 > box.y0 - air && b.y0 < box.y1 + air);
+      if (hits) {
+        const gap = this.clearAt(busy, n.x, (n.wide * unit) / aspect, box.y1 - box.y0 + 2 * air, box.y0);
+        if (gap) {
+          const top = clamp(box.y0, gap[0] + air, gap[1] - (box.y1 - box.y0) - air);
+          n.moves = (n.moves || 0) + 1;
+          n.y += top - box.y0;
+          return this.layNote();
+        }
+      }
+    }
     this.ink.setOver(n.strokes.length ? { page: n.page, strokes: n.strokes } : null);
     this.placeCaret();
     this.app.invalidate();
+  }
+
+  /** The box the written strokes take on the page. */
+  blockOf(strokes) {
+    let x0 = 1;
+    let x1 = 0;
+    let y0 = 1;
+    let y1 = 0;
+    for (const s of strokes) {
+      for (let i = 0; i + 1 < s.pts.length; i += 2) {
+        const a = s.pts[i];
+        const b = s.pts[i + 1];
+        if (a < x0) x0 = a;
+        if (a > x1) x1 = a;
+        if (b < y0) y0 = b;
+        if (b > y1) y1 = b;
+      }
+    }
+    return { x0, x1, y0, y1 };
   }
 
   placeCaret() {
