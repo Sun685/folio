@@ -12,6 +12,7 @@ import { COMMON } from './bookmats.js';
 import { RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.js';
 import { roomUniforms, ROOM_GLSL } from './room.js';
 import { roomLight, ROOM_LIGHT_GLSL, OPEN } from './roomlight.js';
+import { NICHE_GLSL } from './niche.js';
 
 export const BINDINGS = {
   // tile, height: as bindings.py printed them (cm); relief, how much of its slope shows; tone, of its own colour;
@@ -106,10 +107,27 @@ varying float vOcc;
 attribute vec3 color;
 varying vec3 vTint;
 #endif
+#ifdef MERGED
+// many books in one (casebooks.js): what is a uniform for one book, each of them brings along
+attribute vec4 folioAt; // where on its face (cm), how large that is
+attribute vec4 folioAge; // as years
+attribute vec2 folioKind; // 0 cloth, 1 leather, 2 paper, 3 brass; 1: something is printed or stamped here
+attribute vec4 folioCords;
+varying vec4 vAt;
+varying vec4 vAge;
+varying vec2 vKind;
+varying vec4 vCords;
+#endif
 #ifdef GROUND
 varying vec4 vClip;
 #endif
 void main() {
+#ifdef MERGED
+  vAt = folioAt;
+  vAge = folioAge;
+  vKind = folioKind;
+  vCords = folioCords;
+#endif
   vec4 w = modelMatrix * vec4(position, 1.0);
   vP = w.xyz;
   vN = mat3(modelMatrix) * normal;
@@ -141,15 +159,30 @@ uniform sampler2D art;
 uniform vec2 artPx; // one of its pixels
 uniform vec2 artRepeat;
 uniform sampler2D skin;
+#ifdef MERGED
+varying vec4 vAt;
+varying vec4 vAge;
+varying vec2 vKind;
+varying vec4 vCords;
+uniform sampler2D skin1; // leather, beside the cloth
+uniform vec4 feel1;
+uniform vec2 tiles;
+uniform vec2 atlas; // how large the picture with all their spines is (cm)
+uniform float inked; // 0: it isn't there yet
+#define face vAt.zw
+#else
 uniform vec2 face; // the size of the face its uv spans (cm)
+#endif
 uniform float tile;
 uniform vec4 feel; // relief, tone, rough, gloss
 uniform vec3 more; // fuzz, wear, metal
 #ifdef YEARS
+#ifndef MERGED
 uniform vec4 years; // the book's wear, its age, its number, and which part this is: 0 front, 1 back, 2 spine, 3 a board's edge
 uniform vec3 dye; // the binding's own colour
 uniform float leather;
 uniform vec4 cords; // a leather spine's raised bands: how far up it they lie (cm; 0: none), over the cords the book is sewn on
+#endif
 ${RUB_GLSL}
 #endif
 #ifdef BLOCK
@@ -165,6 +198,8 @@ uniform vec3 levels;
 uniform vec4 ground;
 uniform vec2 lips[3];
 #endif
+#ifdef NICHE
+${NICHE_GLSL}#endif
 vec2 brdf(float f0, float r, float nv) { // the share of the room a surface mirrors (Karis)
   vec4 q = r * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
   float a = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y;
@@ -172,9 +207,32 @@ vec2 brdf(float f0, float r, float nv) { // the share of the room a surface mirr
   return vec2(ab.x, ab.y);
 }
 void main() {
+#ifdef NICHE
+  if ((caseM * vec4(vP, 1.0)).y > caseLid) discard;
+#endif
   vec3 N = normalize(vN);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(cameraPosition - vP);
+#ifdef MERGED
+  // (what is asked of one book below is asked of the one this belongs to)
+  #define years vAge
+  #define dye vTint
+  #define leather hide
+  #define cords vCords
+  vec2 cm = vAt.xy;
+  vec4 a = texture2D(art, vUv);
+  a.a *= vKind.y * inked;
+  vec3 base = mix(vTint, a.rgb, vKind.y * inked);
+  float hide = step(abs(vKind.x - 1.0), 0.5);
+  float plain = step(1.5, vKind.x);
+  float brassy = step(2.5, vKind.x);
+  vec4 s = mix(texture2D(skin, cm / tiles.x, 0.7), texture2D(skin1, cm / tiles.y, 0.7), hide);
+  s = mix(s, vec4(0.5), plain);
+  vec4 felt = mix(mix(feel, feel1, hide), vec4(0.0, 0.0, mix(0.85, 0.32, brassy), mix(0.3, 0.6, brassy)), plain);
+  vec3 more1 = vec3(more.xy * (1.0 - hide) * (1.0 - plain), brassy);
+  #define feel felt
+  #define more more1
+#else
   vec2 cm = vUv * face;
   vec4 a = texture2D(art, vUv * artRepeat);
   vec3 base = tint * a.rgb;
@@ -182,6 +240,7 @@ void main() {
   base *= vTint;
 #endif
   vec4 s = texture2D(skin, cm / tile, 0.7); // (a little soft: threads about as wide as a pixel would shimmer)
+#endif
   float stamp = 0.0;
 #ifdef STAMPED
   stamp = a.a;
@@ -259,7 +318,11 @@ void main() {
   // the edge of an impression, no finer than what a pixel shows
   vec2 e = max(artPx, fwidth(vUv));
   vec2 d = vec2(texture2D(art, vUv + vec2(e.x, 0.0)).a - texture2D(art, vUv - vec2(e.x, 0.0)).a, texture2D(art, vUv + vec2(0.0, e.y)).a - texture2D(art, vUv - vec2(0.0, e.y)).a);
+#ifdef MERGED
+  slope -= 0.0035 * d / (2.0 * e * atlas);
+#else
   slope -= 0.0035 * d / (2.0 * e * face);
+#endif
 #endif
 #ifdef YEARS
   // over a cord the skin is stretched smooth, and pressed down on either side of it
@@ -300,6 +363,9 @@ void main() {
 #endif
   vec2 gate;
   vec3 glint;
+#ifdef NICHE
+  if (caseOn > 0.0) caseVis = mix(vec4(1.0), caseSees(vP, N), caseOn);
+#endif
   vec3 E = roomLightAt(vP, n, N, V, max(rough, 0.3), gate, glint);
   float keep = 1.0 - vOcc;
   E *= keep;
@@ -336,6 +402,9 @@ void main() {
 #ifdef GROUND
   mirror = mix(mirror, books.rgb, books.a);
 #endif
+#ifdef NICHE
+  mirror *= caseVis.x;
+#endif
   vec2 f = brdf(0.04, rough, nv);
   c += (mirror * (0.04 * f.x + f.y) + 0.04 * glint) * mix(feel.w, 0.45, stamp) * (1.0 - shine);
   if (shine > 0.0) c = mix(c, base * (0.58 * E + 0.8 * mirror + 1.2 * glint), shine);
@@ -353,8 +422,10 @@ void main() {
  * @param part     worn and bleached with the book's years: 0 its front, 1 its back, 2 its spine, 3 a board's edge
  * @param block    the page block's edges, browned and soiled
  * @param byThePage it lies on the open book: beside a lamp the eye adjusts to it as to the page
+ * @param niche    it stands in a bookcase: that one's light (niche.makeNiche)
+ * @param merged   many books in one mesh, each with its own colour, years and binding (casebooks.js)
  */
-export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped = false, repeat = [1, 1], face = [16, 24], rough = 0.8, gloss = 0.6, metal = 0, wear = false, tinted = false, opacity = 1, gates = OPEN, ground = null, byThePage = false, part = -1, block = false } = {}) {
+export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped = false, repeat = [1, 1], face = [16, 24], rough = 0.8, gloss = 0.6, metal = 0, wear = false, tinted = false, opacity = 1, gates = OPEN, ground = null, byThePage = false, part = -1, block = false, niche = null, merged = false } = {}) {
   const u = {
     ...roomUniforms,
     ...roomLight,
@@ -371,13 +442,29 @@ export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped
     feel: { value: new THREE.Vector4(0, 0, rough, gloss) },
     more: { value: new THREE.Vector3(0, 0, metal) },
     ...(part >= 0 && { years: { value: new THREE.Vector4(0, 0, 0, part) }, dye: { value: new THREE.Color(color) }, leather: { value: 0 }, cords: { value: new THREE.Vector4() }, tScuff: scuffs }),
+    ...niche,
+    ...(merged && { inked: { value: 0 }, atlas: { value: new THREE.Vector2(1, 1) }, skin: maps.cloth.map, skin1: maps.leather.map, tiles: { value: new THREE.Vector2(BINDINGS.cloth.tile, BINDINGS.leather.tile) }, feel1: { value: feelOf(BINDINGS.leather) }, tScuff: scuffs }),
     ...(block && { past: { value: new THREE.Vector4(0, 0, 0, 1) }, page: { value: new THREE.Vector3(15, 22, 0) } }),
   };
-  const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, defines: { ...(tinted && { TINTED: 1 }), ...(stamped && { STAMPED: 1 }), ...(ground && { GROUND: 1 }), ...(byThePage && { BY_THE_PAGE: 1 }), ...(part >= 0 && { YEARS: 1 }), ...(block && { BLOCK: 1 }) }, transparent: opacity < 1, depthWrite: opacity >= 1 });
+  const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, defines: { ...(niche && { NICHE: 1 }), ...(merged && { MERGED: 1, YEARS: 1 }), ...(tinted && { TINTED: 1 }), ...(stamped && { STAMPED: 1 }), ...(ground && { GROUND: 1 }), ...(byThePage && { BY_THE_PAGE: 1 }), ...(part >= 0 && { YEARS: 1 }), ...(block && { BLOCK: 1 }) }, transparent: opacity < 1, depthWrite: opacity >= 1 });
   m.userData.wear = wear;
   Object.defineProperty(m, 'color', { get: () => u.tint.value }); // (as three's own materials have it)
-  if (binding) setBindingKind(m, binding);
+  if (merged) {
+    const B = BINDINGS.cloth;
+    u.feel.value.copy(feelOf(B));
+    u.more.value.set(B.fuzz, B.wear, 0);
+  } else if (binding) setBindingKind(m, binding);
   return m;
+}
+const feelOf = (B) => new THREE.Vector4(B.relief, B.tone, B.rough, B.gloss);
+
+/** Put it into a bookcase's light, or (null) take it out of it. */
+export function setNiche(m, niche) {
+  if (niche) Object.assign(m.uniforms, niche);
+  if (!!niche === !!m.defines.NICHE) return;
+  if (niche) m.defines.NICHE = 1;
+  else delete m.defines.NICHE;
+  m.needsUpdate = true;
 }
 
 /** Put a material into cloth or leather. */
