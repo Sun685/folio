@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/build230.css">
 <link rel="stylesheet" href="css/build231.css">
+<link rel="stylesheet" href="css/build232.css">
 <link rel="stylesheet" href="css/notes.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
 <link rel="modulepreload" href="js/voice.js">
@@ -896,30 +897,27 @@ html[data-boot-theme='dark'] #boot { background: #000; color: #f4f4f0; }
 
   <button type="button" class="ib" id="rb-back" hidden></button>
 
-  <!-- The row she reads by: the page's place, the pen, the highlighter, the snip, the voice note, and More. Undo and
-       redo join it only while a drawing tool is in her hand; the rest of the tools wait in More. -->
+  <!-- Her row: every tool in one line, side by side, scrolling sideways when the screen is too narrow to hold them all.
+       The four she reaches for while reading - pen, highlighter, scissors, voice - come before the rest, because the row
+       has to show them without being scrolled. Nothing is hidden behind a menu any more. -->
   <div class="tray-row tray-tools" role="group" aria-label="Tools">
     <button type="button" id="rb-pages" aria-label="Go to a page"><span id="rb-left">1</span><i aria-hidden="true">–</i><span id="rb-right">2</span></button>
-    <button type="button" class="ib" id="rb-undo" data-i="undo" data-n="Undo" disabled></button>
-    <button type="button" class="ib" id="rb-redo" data-i="redo" data-n="Redo" disabled></button>
+    <button type="button" class="ib" id="rb-bookmark" data-i="flag" data-n="Bookmark" aria-pressed="false"></button>
     <button type="button" id="rb-pen" data-tool="pen" aria-pressed="false"></button>
     <button type="button" id="rb-yellow" data-tool="yellow" aria-pressed="false"></button>
     <button type="button" id="rb-rec" aria-label="Record a voice note" title="Record a voice note"></button>
-    <button type="button" class="ib" id="rb-tray-more" data-i="more" data-n="More tools" aria-haspopup="true" aria-expanded="false"></button>
-  </div>
-  <!-- (the tools that left the row: kept whole, so every one of them still does exactly what it did, and reached from
-       the More menu above the tray) -->
-  <div class="tray-row tray-rest" id="tray-rest" hidden>
-    <button type="button" class="ib" id="rb-prev" data-i="left" data-n="Previous page"></button>
-    <button type="button" class="ib" id="rb-next" data-i="right" data-n="Next page"></button>
-    <button type="button" class="ib" id="rb-bookmark" data-i="flag" data-n="Bookmark" aria-pressed="false"></button>
-    <button type="button" id="rb-arrow" data-tool="arrow" aria-pressed="false" hidden></button>
     <button type="button" id="rb-pencil" data-tool="pencil" aria-pressed="false"></button>
-    <button type="button" id="rb-ruler" data-tool="ruler" aria-pressed="false" hidden></button>
     <button type="button" id="rb-eraser" data-tool="eraser" aria-pressed="false"></button>
     <button type="button" id="rb-note" aria-label="A handwritten note: tap the page where it should go, or pick a line first" title="A handwritten note"></button>
     <button type="button" class="ib" id="rb-hand" data-i="hand" aria-label="Put the tool down" title="Put the tool down: turn and move the pages"></button>
     <button type="button" class="ib" id="rb-mag" data-i="glass" data-n="Reading glass" aria-pressed="false"></button>
+    <button type="button" class="ib" id="rb-camera" data-i="camera" data-n="A picture of the page and its words"></button>
+    <button type="button" class="ib" id="rb-undo" data-i="undo" data-n="Undo" disabled></button>
+    <button type="button" class="ib" id="rb-redo" data-i="redo" data-n="Redo" disabled></button>
+    <button type="button" class="ib" id="rb-prev" data-i="left" data-n="Previous page"></button>
+    <button type="button" class="ib" id="rb-next" data-i="right" data-n="Next page"></button>
+    <button type="button" id="rb-arrow" data-tool="arrow" aria-pressed="false" hidden></button>
+    <button type="button" id="rb-ruler" data-tool="ruler" aria-pressed="false" hidden></button>
   </div>
   <p class="tray-tool-name" id="tool-name" aria-live="polite"></p>
 </nav>
