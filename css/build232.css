@@ -1,0 +1,102 @@
+/* Build 232: her tray - every tool in one line, side by side, scrolling sideways when the screen is too narrow.
+   No More button and nothing behind a menu. Pen, highlighter, scissors and voice come first, because the row has to show
+   them without being scrolled; the rest follow in her order. 44px is the size of every cell, which is the size of a finger. */
+
+#tray {
+  /* the row is a scroller: it takes a sideways drag itself, and never passes it to the page */
+  touch-action: pan-x;
+  padding: 0 6px;
+}
+#tray .tray-tools {
+  display: flex !important;
+  flex-wrap: nowrap;
+  justify-content: flex-start !important;
+  align-content: flex-start;
+  gap: 2px;
+  height: 56px;
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+#tray .tray-tools::-webkit-scrollbar {
+  display: none;
+}
+#tray .tray-tools > button {
+  flex: 0 0 44px !important;
+  width: 44px !important;
+  height: 52px !important;
+  min-width: 44px !important;
+}
+#tray .tray-tools > #rb-pages {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 52px !important;
+  height: 44px !important;
+}
+/* the edge fades, and only the edge you can still scroll to: the one sign that there is more */
+#tray .tray-tools[data-more-left] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px) !important;
+  mask-image: linear-gradient(to right, transparent 0, #000 26px) !important;
+}
+#tray .tray-tools[data-more-right] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%) !important;
+  mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%) !important;
+}
+#tray .tray-tools[data-more-left][data-more-right] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%) !important;
+  mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%) !important;
+}
+
+/* Her order, in one place: the list she gave, cell by cell. */
+#tray .tray-tools > #rb-pages {
+  order: 1;
+}
+#tray .tray-tools > #rb-bookmark {
+  order: 2;
+}
+#tray .tray-tools > #rb-pen {
+  order: 3;
+}
+#tray .tray-tools > #rb-pencil {
+  order: 4;
+}
+#tray .tray-tools > #rb-yellow {
+  order: 5;
+}
+#tray .tray-tools > #rb-eraser {
+  order: 6;
+}
+#tray .tray-tools > #rb-note {
+  order: 7;
+}
+#tray .tray-tools > #rb-hand {
+  order: 8;
+}
+#tray .tray-tools > #rb-rec {
+  order: 9;
+}
+#tray .tray-tools > #rb-snip {
+  order: 10;
+}
+#tray .tray-tools > #rb-camera {
+  order: 11;
+}
+#tray .tray-tools > #rb-mag {
+  order: 12;
+}
+#tray .tray-tools > #rb-undo {
+  order: 13;
+}
+#tray .tray-tools > #rb-redo {
+  order: 14;
+}
+#tray .tray-tools > #rb-prev {
+  order: 15;
+}
+#tray .tray-tools > #rb-next {
+  order: 16;
+}
