@@ -50,7 +50,6 @@ export class ExtraUI {
     on('menu-notes', () => this.openBook('notes'));
     on('menu-translate', () => this.openTranslate());
     on('menu-translate-book', () => this.translateBook());
-    on('menu-shot', () => this.openShot());
     on('menu-share', () => this.app.reader.isOpen && this.app.exportBook(this.app.reader.meta));
     this.buildTranslateSheet();
     this.buildShotSheet();
@@ -63,7 +62,6 @@ export class ExtraUI {
     $('menu-translate-book').disabled = !r.isOpen || ar;
     $('menu-translate').title = ar ? 'This book is in Arabic: nothing to translate' : '';
     $('menu-translate-book').title = ar ? 'This book is in Arabic: nothing to translate' : '';
-    $('menu-shot').disabled = !r.isOpen;
     $('menu-share').disabled = !r.isOpen;
     $('menu-note').disabled = !r.isOpen;
   }
