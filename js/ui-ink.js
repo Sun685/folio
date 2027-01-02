@@ -829,7 +829,8 @@ export class InkUI {
       if (s.gf) s.gf.push(f.gf);
     }
     x.save();
-    if (kind !== 'pen') x.globalCompositeOperation = 'multiply';
+    // (the sample shows what the tool does on the page: every ink, the pen's included, is laid by multiplying)
+    x.globalCompositeOperation = 'multiply';
     drawStroke(x, s, page, page);
     x.restore();
   }
