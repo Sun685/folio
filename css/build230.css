@@ -1,0 +1,187 @@
+/* Build 230: everything this build changes about how the reading screen looks, in one small file that loads after
+   css/app.css. Nothing here edits a rule in that file: what has to change is written again, more precisely, so the two
+   files can be read side by side and app.css can go on being the sheet it was. */
+
+/* The colours stand over the tray instead of inside it: the tray clips whatever is drawn past its own edge, which is
+   why the colour row was never seen. */
+#tray ~ .ink-row,
+.ink-row {
+  position: fixed;
+  bottom: auto;
+  z-index: 12;
+}
+/* The row she reads by, one row: the page's place, the pen, the highlighter, the snip, the voice note, and More.
+   Undo and redo join it only while a drawing tool is in her hand; the rest of the tools wait in More. */
+#tray-rest[hidden] {
+  display: none;
+}
+#tray .tray-tools > #rb-undo,
+#tray .tray-tools > #rb-redo {
+  width: 40px;
+  min-width: 40px;
+}
+body:not([data-tool]) #rb-undo,
+body:not([data-tool]) #rb-redo {
+  display: none;
+}
+/* (More is the last cell whatever the snip button's own place in the markup: it is put there after the page loads) */
+#tray .tray-tools > #rb-tray-more {
+  order: 99;
+  width: 44px;
+}
+#tray .tray-tools > #rb-pages {
+  height: 44px;
+}
+#tray-menu {
+  min-width: 214px;
+}
+
+/* The colours: a short sheet over the tray, never taller than two fifths of the screen (js/ui-ink.js sets the height). */
+#colour-sheet {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  z-index: 12;
+  padding: 9px;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--lift);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#colour-sheet[hidden] {
+  display: none;
+}
+.cs-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 34px);
+  justify-content: center;
+  gap: 6px;
+}
+.cs-sw {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+.cs-sw[aria-pressed='true'] {
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.12),
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--fg);
+}
+.cs-pins {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.cs-pins[hidden] {
+  display: none;
+}
+.cs-k {
+  font-size: 13px;
+  color: var(--text2);
+}
+.cs-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px 3px 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.cs-dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14);
+}
+.cs-nm {
+  max-width: 116px;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-x {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text2);
+  font-size: 15px;
+  line-height: 1;
+}
+.cs-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.cs-foot .btn {
+  height: 38px;
+}
+.cs-name {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.cs-name[hidden] {
+  display: none;
+}
+.cs-name input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgb(0 0 0 / 0.16);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+}
+#cs-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+#tray-menu [data-pic] {
+  display: block;
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+#tray-menu [data-pic] img {
+  display: block;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+#tray-menu [data-for='rb-bookmark'][aria-checked='true'] {
+  background: var(--fill2);
+}
+/* The phone's own cell widths: the row is six cells now, so they can be the size of a finger rather than of a needle. */
+@media (max-width: 640px) {
+  #tray .tray-tools > button {
+    width: 44px;
+  }
+  #tray .tray-tools > #rb-pages {
+    min-width: 44px !important;
+  }
+  #tray .tray-tools > #rb-undo,
+  #tray .tray-tools > #rb-redo {
+    width: 40px;
+    min-width: 40px;
+  }
+}
