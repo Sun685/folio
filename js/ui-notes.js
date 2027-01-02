@@ -1071,19 +1071,16 @@ export class NotesUI {
     this.placeSnips();
   }
 
-  /** Done: the note is kept if it says anything, and the field goes. */
+  /**
+   * Done: it saves what is there and closes, and that is all it does. It used to delete a note whose words were empty,
+   * which is every snip she opened to look at: Done took the snip with it. Only the Delete button deletes now.
+   */
   async finishEdit() {
     const d = this.editing;
     if (!d) return this.closeNote();
     const text = ($('ne-text').value || '').trim();
-    const had = !!d.id;
-    if (!text && had) {
-      await store.deleteNote(d.id);
-      this.forgetNotes();
-      this.afterNotesChanged(d.page);
-    } else if (text) {
-      await this.relayEdit();
-    }
+    // (a snip is a thing in itself, whether or not it has words of its own; a new note with nothing in it is not kept)
+    if (text || d.id) await this.relayEdit();
     this.closeNote();
   }
 
@@ -1245,6 +1242,26 @@ export class NotesUI {
     this.forgetNotes();
     this.afterNotesChanged(note.page);
     this.toast(ids.length > 1 ? `Note saved, with ${ids.length} recordings` : 'Note saved', 1400);
+  }
+
+  /** A few words with a way back: Undo sits in the same strip the app's messages use, and the message stays while it can
+   *  still be taken. */
+  undoToast(msg, run, ms = 5000) {
+    const t = document.getElementById('toast');
+    this.toast(msg, ms);
+    if (!t) return;
+    t.querySelector('.undo-btn')?.remove();
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn undo-btn';
+    b.textContent = 'Undo';
+    b.addEventListener('click', () => {
+      b.remove();
+      t.classList.remove('offer');
+      run();
+    });
+    t.append(b);
+    t.classList.add('offer');
   }
 
   async deleteEditingNote() {
@@ -1529,6 +1546,16 @@ export class NotesUI {
     this.syncNoteBadge();
   }
 
+  /**
+   * A snip's four corners as the screen shows them, and the one place the two ways of saying where a spot on a page is
+   * meet: a snip keeps y from the top of the page (y0 is its upper edge), while pagePx takes v from the foot of it. Miss
+   * that and a box drawn low on the page is drawn high on it, which is exactly what she saw.
+   */
+  snipScreen(r, n) {
+    const { x0, y0, x1, y1 } = n.snip;
+    return [[x0, 1 - y0], [x1, 1 - y0], [x0, 1 - y1], [x1, 1 - y1]].map(([u, v]) => r.pagePx(n.page, u, v));
+  }
+
   /** Every snip on the pages in view, as a thin bordered box round the part of the page it took. The box is the mark:
    *  pressing it offers the three things she asked for, and nothing else. */
   async placeSnips() {
@@ -1556,8 +1583,7 @@ export class NotesUI {
     box.dataset.key = key;
     const parts = [];
     here.forEach((n, i) => {
-      const { x0, y0, x1, y1 } = n.snip;
-      const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([u, v]) => r.pagePx(n.page, u, v));
+      const pts = this.snipScreen(r, n);
       if (pts.some((q) => !q)) return;
       const ax = Math.min(...pts.map((q) => q[0]));
       const ay = Math.min(...pts.map((q) => q[1]));
@@ -1647,8 +1673,7 @@ export class NotesUI {
     const n = this.snipPicked;
     const r = this.app.reader;
     if (!f || !n || !r || !r.pagePx) return;
-    const { x0, y0, x1, y1 } = n.snip;
-    const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([u, v]) => r.pagePx(n.page, u, v));
+    const pts = this.snipScreen(r, n);
     if (pts.some((q) => !q)) {
       f.hidden = true;
       return;
@@ -1675,11 +1700,12 @@ export class NotesUI {
       const uv = r.spotOn ? r.spotOn(n.page, ev.clientX, ev.clientY) : null;
       if (!uv) return;
       const [u, v] = uv;
+      const y = 1 - clamp(v, 0, 1); // (v from the foot of the page, y from its top: the same inverse as snipScreen)
       const s = { ...n.snip };
       if (which.includes('w')) s.x0 = Math.min(clamp(u, 0, 1), s.x1 - 0.02);
       if (which.includes('e')) s.x1 = Math.max(clamp(u, 0, 1), s.x0 + 0.02);
-      if (which.includes('n')) s.y1 = Math.max(clamp(v, 0, 1), s.y0 + 0.02);
-      if (which.includes('s')) s.y0 = Math.min(clamp(v, 0, 1), s.y1 - 0.02);
+      if (which.includes('n')) s.y0 = Math.min(y, s.y1 - 0.02);
+      if (which.includes('s')) s.y1 = Math.max(y, s.y0 + 0.02);
       n.snip = s;
       this.drawSnipFrame();
       if (this.snipBoxes) this.snipBoxes.dataset.key = ''; // (the border follows the handles, not the old corners)
@@ -1782,11 +1808,19 @@ export class NotesUI {
       return;
     }
     if (what === 'del') {
+      // (kept before it goes, so Undo can put it back exactly as it was: the rectangle, the picture and the words)
+      const kept = { ...n };
+      const voices = voiceIdsOf(n);
       await store.deleteNote(n.id);
-      for (const v of voiceIdsOf(n)) await store.deleteVoice(v).catch(() => {});
+      for (const v of voices) await store.deleteVoice(v).catch(() => {});
       this.forgetNotes();
       this.afterNotesChanged(n.page);
-      this.toast('Snip deleted', 1600);
+      this.undoToast('Snip deleted', async () => {
+        await store.putNote(kept);
+        this.forgetNotes();
+        this.afterNotesChanged(kept.page);
+        this.toast('Snip back', 1600);
+      });
       return;
     }
     // (a note about the snip, or the snip's own words: the same sheet, opened on what is there)
