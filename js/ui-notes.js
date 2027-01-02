@@ -1682,7 +1682,9 @@ export class NotesUI {
 
   /** The written notes of a book, as rows in the Notes tab (ui-book.js puts them above the highlights). */
   async writtenRows(bookId) {
-    const list = await this.writtenNotes(bookId);
+    // (a recording is listed as itself, once, under its own player: the note that carries nothing but that recording is
+    //  the same thing said twice, so it is left out of the written rows rather than listed beside it)
+    const list = (await this.writtenNotes(bookId)).filter((n) => !(voiceIdsOf(n).length && !String(n.text || '').trim() && !n.snip && !n.hand));
     const r = this.app.reader;
     if (!list.length) return { html: '', count: 0 };
     let day = null;
