@@ -39,6 +39,14 @@
 #snip-frame.in .sf-btns{left:auto;right:-4px;transform:none}
 .sf-b{padding:5px 11px;border-radius:999px;background:#2c2517;color:#f6efe0;font:600 12px var(--ui);box-shadow:0 1px 4px rgb(0 0 0 / .25);white-space:nowrap}
 .sf-b[hidden]{display:none}
+/* the note the snip carries, said on the frame: above the box, under it when there is no room above */
+.sf-note{position:absolute;left:0;bottom:calc(100% + 6px);max-width:min(78vw,320px);padding:4px 9px;border:0;border-radius:10px;background:rgb(44 37 23 / .93);color:#f6efe0;font:500 12px/1.35 var(--ui);text-align:left;white-space:pre-wrap;pointer-events:auto;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#snip-frame.below .sf-note{bottom:auto;top:calc(100% + 6px)}
+.sf-note[hidden]{display:none}
+/* the picture, when it is not there: a small thing under the frame, not a fourth button */
+.sf-pic-b{position:absolute;left:50%;transform:translateX(-50%);bottom:-64px;padding:3px 9px;border:0;border-radius:999px;background:rgb(44 37 23 / .7);color:#f6efe0;font:500 11px var(--ui);pointer-events:auto;white-space:nowrap}
+#snip-frame.below .sf-pic-b{bottom:auto;top:-64px}
+.sf-pic-b[hidden]{display:none}
 
 #snip-marks [data-snip]{padding:0;border-radius:3px}
 #snip-frame .sf-pic{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;-webkit-user-drag:none;will-change:transform}
