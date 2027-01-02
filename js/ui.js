@@ -58,8 +58,6 @@ export class UI {
     on('rb-undo', () => r().undo());
     on('rb-redo', () => r().undo(true));
     on('rb-mag', () => this.app.toggleMagnifier());
-    // (the camera: the page as a photograph, with its words - the same thing the More menu offers, as its own cell)
-    on('rb-camera', () => $('menu-shot').click());
     on('rb-pages', () => this.toggleGoto());
     // the tray is one long row now: it says, at its two edges, which way there is still more to reach
     const tools = document.querySelector('#tray .tray-tools');
