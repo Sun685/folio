@@ -63,6 +63,16 @@ const MAX_BYTES = 6 * 1024 * 1024; // and it has to fit on the device beside the
 
 export class NotesUI {
   initNotes() {
+    // (the note's words are set in the app's own hand, the same faces the page is written in. It waits for those faces,
+    //  as the page does, and only then is the hand put on: until it is, the field and the rows keep the face they had)
+    hand
+      .ready()
+      .then(() => {
+        const f = document.fonts;
+        const up = f && f.check && (f.check('500 30px "Folio Hand"') || f.check('500 30px "Folio Hand Arabic"'));
+        if (up) document.documentElement.dataset.hand = 'up';
+      })
+      .catch(() => {});
     // (in the background there is nothing to record into: the microphone is put down rather than left open)
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -539,12 +549,40 @@ export class NotesUI {
   }
 
   /** A voice played from its marker on the page: the sound starts, and the strip at the foot says what is playing. */
-  async playMarkerVoice(ids) {
-    try {
-      if (this.markerAudio) {
+  /** The marker that is playing shows it, and a tap on it stops it. (A new page of markers keeps the state.) */
+  showMarkerPlaying() {
+    const dots = this.noteDots;
+    if (!dots) return;
+    for (const b of dots.querySelectorAll('[data-id]')) {
+      const on = !!this.markerKey && b.dataset.id === this.markerKey;
+      b.classList.toggle('playing', on);
+      b.innerHTML = on ? ICON.stop : b.dataset.voice === '1' ? ICON.voice : ICON.mark;
+    }
+  }
+
+  /** Stop whatever recording a marker started, and let the marker go back to its own icon. */
+  stopMarkerVoice(said = false) {
+    if (this.markerAudio) {
+      try {
         this.markerAudio.pause();
-        this.markerAudio = null;
-      }
+      } catch {}
+      this.markerAudio = null;
+    }
+    const was = !!this.markerKey;
+    this.markerKey = null;
+    this.showMarkerPlaying();
+    if (said && was) this.toast('Stopped', 1400);
+  }
+
+  async playMarkerVoice(ids, key = null) {
+    // (a second tap on the marker that is playing stops it, rather than starting it again)
+    if (this.markerAudio && this.markerKey === key) {
+      this.stopMarkerVoice(true);
+      return;
+    }
+    // (one at a time: a tap on another marker stops the first and plays the second)
+    this.stopMarkerVoice();
+    try {
       const first = await store.getVoice(ids[0]);
       if (!first || !first.blob) {
         this.toast('That recording could not be opened.', 2600);
@@ -555,17 +593,21 @@ export class NotesUI {
       a.src = URL.createObjectURL(first.blob);
       a.addEventListener('ended', () => {
         this.markerAudio = null;
+        this.stopMarkerVoice();
         this.toast('', 300);
       });
+      this.markerKey = key;
       // (a browser that refuses the play leaves the sound off: only then is it worth saying so)
       try {
         await a.play();
       } catch (err) {
         if (a.paused) {
+          this.stopMarkerVoice();
           this.toast('That recording could not be played.', 2600);
           return;
         }
       }
+      this.showMarkerPlaying();
       const s = Math.max(0, Math.round((first.ms || 0) / 1000));
       this.toast(ids.length > 1 ? `Playing 1 of ${ids.length} recordings` : `Voice note · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, Math.max(2500, (first.ms || 0) + 800));
     } catch (err) {
@@ -1614,19 +1656,20 @@ export class NotesUI {
       if (!q) return;
       const said = voiceIdsOf(n).length;
       const what = said ? (said > 1 ? `${said} voice notes` : 'Voice note') : 'Note';
-      parts.push(`<button type="button" data-note="${i}" style="left:${Math.round(q[0] - 13)}px;top:${Math.round(q[1] - 13)}px" aria-label="${esc(`${what} on page ${r.pageName(n.page)}`)}">${said ? ICON.voice : ICON.mark}</button>`);
+      parts.push(`<button type="button" data-note="${i}" data-id="${esc(n.id)}" data-voice="${said ? 1 : 0}" style="left:${Math.round(q[0] - 13)}px;top:${Math.round(q[1] - 13)}px" aria-label="${esc(`${what} on page ${r.pageName(n.page)}`)}">${said ? ICON.voice : ICON.mark}</button>`);
     });
     dots.innerHTML = parts.join('');
     for (const b of dots.querySelectorAll('[data-note]')) {
       b.addEventListener('click', () => {
         const n = here[+b.dataset.note];
         const ids = voiceIdsOf(n);
-        // (the marker is a recording: a tap starts it and says what it is. Nothing opens to be edited - the note itself
-        //  is one tap away in the book's own notes list.)
-        if (ids.length) return this.playMarkerVoice(ids);
+        // (the marker is a recording: a tap starts it, a tap on it while it plays stops it. Nothing opens to be edited -
+        //  the note itself is one tap away in the book's own notes list.)
+        if (ids.length) return this.playMarkerVoice(ids, n.id);
         this.openNote(n);
       });
     }
+    this.showMarkerPlaying();
     this.syncNoteBadge();
   }
 
