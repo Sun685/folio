@@ -58,16 +58,22 @@ export class UI {
     on('rb-undo', () => r().undo());
     on('rb-redo', () => r().undo(true));
     on('rb-mag', () => this.app.toggleMagnifier());
+    // (the camera: the page as a photograph, with its words - the same thing the More menu offers, as its own cell)
+    on('rb-camera', () => $('menu-shot').click());
     on('rb-pages', () => this.toggleGoto());
-    // what left the tray lives here, and every one of them is still the same button underneath
-    on('rb-tray-more', () => this.toggleTrayMenu());
-    $('tray-menu').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-for]');
-      if (!b) return;
-      this.shut('tray-menu');
-      const src = $(b.dataset.for);
-      if (src && !src.disabled) src.click();
-    });
+    // the tray is one long row now: it says, at its two edges, which way there is still more to reach
+    const tools = document.querySelector('#tray .tray-tools');
+    if (tools) {
+      const edges = () => {
+        const max = tools.scrollWidth - tools.clientWidth;
+        tools.toggleAttribute('data-more-left', tools.scrollLeft > 2);
+        tools.toggleAttribute('data-more-right', tools.scrollLeft < max - 2);
+      };
+      tools.addEventListener('scroll', edges, { passive: true });
+      window.addEventListener('resize', edges);
+      this.syncTrayEdges = edges;
+      edges();
+    }
     on('bar-name', () => {
       if (this.app.reader.isOpen) this.openBook();
       else this.openShelfPanel(this.app.shelf.rows[this.app.shelf.r]);
@@ -269,6 +275,7 @@ export class UI {
     if (!on) delete this.body.dataset.tool;
     this.closePopovers();
     $('tray').hidden = !on;
+    requestAnimationFrame(() => this.syncTrayEdges && this.syncTrayEdges());
     this.syncName();
     this.lasting = on; // (a book just opened: the bars wait for the first page you turn)
     this.pokeChrome();
