@@ -186,7 +186,42 @@ class InkSettings {
     this.v[tool].rgb = rgb.map((v) => Math.round(v));
     this.v[tool].color = null;
     this.save();
+    this.useColor(rgb); // (every colour she picks is one she may want again, whichever tool it was for)
     for (const f of this.listeners) f(tool, 'rgb', this.v[tool].rgb);
+  }
+  /**
+   * The colours she has used lately, one list for every tool: the pen, the pencil and the highlighter all draw from it,
+   * so the five in the row are the five she reached for last, whatever she reached for them with.
+   */
+  get recent() {
+    return Array.isArray(this.v.recent) ? this.v.recent : [];
+  }
+  useColor(rgb, a = null) {
+    const key = rgb.map((v) => Math.round(v)).join(',');
+    const list = this.recent.filter((c) => c.rgb.join(',') !== key);
+    list.push({ rgb: rgb.map((v) => Math.round(v)), a });
+    this.v.recent = list.slice(-5);
+    this.save();
+    for (const f of this.listeners) f(null, 'recent', this.v.recent);
+  }
+  /** The colours she pinned, and the names she gave them. */
+  get pinned() {
+    return Array.isArray(this.v.pinned) ? this.v.pinned : [];
+  }
+  pinColor(rgb, name) {
+    const key = rgb.map((v) => Math.round(v)).join(',');
+    const list = this.pinned.filter((c) => c.rgb.join(',') !== key);
+    list.push({ rgb: rgb.map((v) => Math.round(v)), name: (name || '').trim() || 'My colour' });
+    this.v.pinned = list;
+    this.save();
+    for (const f of this.listeners) f(null, 'pinned', this.v.pinned);
+  }
+  unpinColor(i) {
+    const list = this.pinned.slice();
+    list.splice(i, 1);
+    this.v.pinned = list;
+    this.save();
+    for (const f of this.listeners) f(null, 'pinned', this.v.pinned);
   }
   setAlpha(tool, a) {
     this.v[tool].alpha = Math.max(0, Math.min(1, a));
