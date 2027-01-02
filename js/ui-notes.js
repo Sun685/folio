@@ -347,8 +347,10 @@ export class NotesUI {
     const stream = await this.mic();
     if (!stream) return;
     let rec;
+    // (declared out here: rec.onstop reads it, and a const inside the try would be out of its reach there)
+    let kind = '';
     try {
-      const kind = voice.pickRecType();
+      kind = voice.pickRecType();
       rec = new MediaRecorder(stream, kind ? { mimeType: kind } : undefined);
     } catch (err) {
       this.toast('This browser cannot record a voice note.', 4000);
@@ -982,15 +984,17 @@ export class NotesUI {
     if (this.audioEl) this.audioEl.pause();
     this.renderVoices();
     const ids = voiceIdsOf(d);
-    if (ids.length) {
-      Promise.all(ids.map((id) => store.getVoice(id).catch(() => null)))
-        .then((vs) => {
-          if (!this.editing || this.editing.id !== d.id) return;
-          this.voices = vs.filter(Boolean).map((v) => ({ ...v, page: v.page ?? d.page }));
-          this.renderVoices();
-        })
-        .catch(() => {});
-    }
+    // (the recordings this note already carries are read back here: the wait is kept, so that a save cannot write the
+    //  note without them, which is how a recording used to disappear when Done came before they had loaded)
+    this.voicesLoading = ids.length
+      ? Promise.all(ids.map((id) => store.getVoice(id).catch(() => null)))
+          .then((vs) => {
+            if (!this.editing || this.editing.id !== d.id) return;
+            this.voices = vs.filter(Boolean).map((v) => ({ ...v, page: v.page ?? d.page }));
+            this.renderVoices();
+          })
+          .catch(() => {})
+      : Promise.resolve();
     // (in the margin, or not: and how large)
     const box = $('note-hand');
     if (box) {
@@ -1193,6 +1197,8 @@ export class NotesUI {
       this.stopRecording();
       await (this.recDone || Promise.resolve());
     }
+    // (the recordings the note already had are read back when it opens: Done waits for them as it waits for the audio)
+    await (this.voicesLoading || Promise.resolve()).catch(() => {});
     const text = ($('ne-text').value || '').trim();
     // (a snip is a thing in itself, whether or not it has words of its own; a new note with nothing in it is not kept)
     if (text || d.id) await this.relayEdit();
@@ -1214,10 +1220,17 @@ export class NotesUI {
   async saveNote() {
     const d = this.editing;
     if (!d) return;
+    // (a recording still running is stopped and waited for, so a save never happens before the audio is in hand)
+    if (this.rec) {
+      this.stopRecording();
+      await (this.recDone || Promise.resolve());
+    }
+    // (and the recordings the note already had are read back when it opens: wait for them before writing the note)
+    await (this.voicesLoading || Promise.resolve()).catch(() => {});
     const text = $('note-text').value.trim();
     const list = this.voices || [];
     if (!text && !list.length) {
-      if (d.id) return this.deleteEditingNote();
+      // (a save never deletes a note: its own Delete is the only thing that does. An empty save leaves what was there.)
       return this.closeNote();
     }
     const now = Date.now();
