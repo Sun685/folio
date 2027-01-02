@@ -92,17 +92,6 @@ function boxOn(x0, y0, x1, y1) {
 function boxOff() {
   if (dragBox) dragBox.hidden = true;
 }
-/** The scissors: taken up (or put down), and the next drag on the page is the box of a snip. */
-function arm() {
-  const r = R();
-  if (!r || !r.isOpen || r.phase !== 'reading') {
-    window.folio?.ui?.toast?.('Open a book first', 2200);
-    return;
-  }
-  r.snipArmed = !r.snipArmed;
-  cutBtn.setAttribute('aria-pressed', String(!!r.snipArmed));
-  window.folio?.ui?.toast?.(r.snipArmed ? 'Drag a box on the page' : 'Scissors put down', 1800);
-}
 /** The page under her box, as the canvas has it right now: one frame drawn and read in the same breath (the canvas keeps
  *  nothing once it is composited). This is the placeholder, not the picture. */
 function screenCrop(note) {
@@ -210,7 +199,6 @@ async function capture(page, box) {
   if (!r || !r.meta) return;
   if (box.x1 - box.x0 < 0.02 || box.y1 - box.y0 < 0.02) return;
   r.snipArmed = false;
-  cutBtn.setAttribute('aria-pressed', 'false');
   const note = { id: crypto.randomUUID(), bookId: r.meta.id, page, snip: box, title: '', text: '', u: 0.96, v: 1 - box.y0, madeAt: Date.now(), changedAt: Date.now(), book: name(), label: r.pageName(page) };
   // (nothing waits on a picture: the snip exists the moment she lets go, and the box is drawn from its corners)
   await store.putNote(note);
@@ -254,7 +242,7 @@ async function placeholder(note) {
 
 function publish() {
   if (!window.folio || !window.folio.reader) return false;
-  window.folio.snip = { arm, boxOn, boxOff, capture, pictureFor, placeholder };
+  window.folio.snip = { boxOn, boxOff, capture, pictureFor, placeholder };
   return true;
 }
 if (!publish()) {
@@ -360,23 +348,5 @@ document.addEventListener('click', (e) => {
   );
 }, true);
 
-// (the scissors is a tool of the reading tray, beside the handwritten note: not a bar of its own over the page)
-const SCISSORS = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.4 4.6 17 16.2M17.6 4.6 7 16.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="5.1" cy="18.4" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="18.9" cy="18.4" r="2.1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-const cutBtn = el('button', { type: 'button', id: 'rb-snip', 'aria-label': 'قصّ', title: 'قصّ' });
-cutBtn.innerHTML = SCISSORS;
-const tools = document.querySelector('.tray-tools');
-if (tools) tools.append(cutBtn);
-cutBtn.addEventListener('click', () => arm());
-const badge = el('span', { id: 'sn-count' });
-cutBtn.append(badge);
-async function refresh() {
-  const r = R();
-  if (!r || !r.isOpen) return;
-  const all = await snips().catch(() => []);
-  const here = all.filter((n) => n.page === r.pageHere()).length;
-  badge.textContent = here ? String(here) : '';
-  cutBtn.title = `قصّ — ${all.length} اقتباس`;
-}
-cutBtn.addEventListener('pointerdown', refresh);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-window.folio?.reader?.onPage?.(refresh);
+// (snapping is gone: the scissors is not in the tray, and no drag on the page cuts a snip any more. What is left here
+//  is the snips she already has - their records, their pictures and their list - and nothing that makes a new one.)
