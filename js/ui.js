@@ -20,7 +20,7 @@ import { ReadingUI } from './ui-reading.js';
 
 
 // what opens from a button, and that button
-const POPS = { 'add-menu': 'add-btn', 'arrange-pop': 'sort-btn', 'light-pop': 'light-btn', goto: 'rb-pages', 'ink-pop': null, 'rb-menu': 'rb-more', 'tr-pop': null };
+const POPS = { 'add-menu': 'add-btn', 'arrange-pop': 'sort-btn', 'light-pop': 'light-btn', goto: 'rb-pages', 'ink-pop': null, 'rb-menu': 'rb-more', 'tray-menu': 'rb-tray-more', 'tr-pop': null };
 
 export class UI {
   constructor(app) {
@@ -59,6 +59,15 @@ export class UI {
     on('rb-redo', () => r().undo(true));
     on('rb-mag', () => this.app.toggleMagnifier());
     on('rb-pages', () => this.toggleGoto());
+    // what left the tray lives here, and every one of them is still the same button underneath
+    on('rb-tray-more', () => this.toggleTrayMenu());
+    $('tray-menu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-for]');
+      if (!b) return;
+      this.shut('tray-menu');
+      const src = $(b.dataset.for);
+      if (src && !src.disabled) src.click();
+    });
     on('bar-name', () => {
       if (this.app.reader.isOpen) this.openBook();
       else this.openShelfPanel(this.app.shelf.rows[this.app.shelf.r]);
@@ -360,6 +369,43 @@ export class UI {
 
   setMagnifier(on) {
     $('rb-mag').setAttribute('aria-pressed', String(on));
+  }
+
+  /** The tools that left the row, in a menu over the tray. */
+  toggleTrayMenu(force) {
+    if (!this.pop('tray-menu', force, 'rb-tray-more')) return;
+    this.paintTrayMenu();
+    this.placePop();
+  }
+
+  /** Each tool in the menu wears its own picture: the tray's canvas, taken as it stands (the pen in its ink, the
+   *  rubber as white as the tray), so a tool looks the same in both places. */
+  paintTrayMenu() {
+    const menu = $('tray-menu');
+    if (!menu || menu.hidden) return;
+    for (const span of menu.querySelectorAll('[data-pic]')) {
+      const src = $('rb-' + span.dataset.pic);
+      const cv = src && src.querySelector('canvas');
+      const pic = src && src.querySelector('img');
+      let url = '';
+      if (cv && cv.width) url = cv.toDataURL();
+      else if (pic) url = pic.src;
+      if (!url) continue;
+      let img = span.querySelector('img');
+      if (!img) {
+        img = document.createElement('img');
+        img.alt = '';
+        span.replaceChildren(img);
+      }
+      img.src = url;
+    }
+    const bk = $('rb-bookmark');
+    const item = menu.querySelector('[data-for="rb-bookmark"]');
+    if (item && bk) item.setAttribute('aria-checked', bk.getAttribute('aria-pressed'));
+    const prev = $('rb-prev');
+    const next = $('rb-next');
+    menu.querySelector('[data-for="rb-prev"]').disabled = !!(prev && prev.disabled);
+    menu.querySelector('[data-for="rb-next"]').disabled = !!(next && next.disabled);
   }
 
   toggleGoto(force) {
