@@ -173,7 +173,13 @@ export class BookUI {
       if (!made[k]) {
         made[k] = true;
         if (k === 'pages') this.fillPages(body.querySelector('.thumbs'));
-        if (k === 'notes') this.fillNotes(body.querySelector('[data-pane="notes"]'));
+        if (k === 'notes') {
+          // (a sheet she was writing in is saved and put away first, so the list is not left under it)
+          const ui = window.folio && window.folio.ui;
+          const pane = body.querySelector('[data-pane="notes"]');
+          if (ui && ui.editing) Promise.resolve(ui.finishEdit()).then(() => this.fillNotes(pane)).catch(() => this.fillNotes(pane));
+          else this.fillNotes(pane);
+        }
         if (k === 'words') this.fillWords(body.querySelector('[data-pane="words"]'));
       }
       const at = body.querySelector(`[data-pane="${k}"] .here`);
